@@ -1,0 +1,80 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, buildUrl } from "@shared/routes";
+import type { DrawResponse, PredictionResponse } from "@shared/routes";
+
+// ============================================
+// DATA HOOKS
+// ============================================
+
+export function useDraws(limit = 100) {
+  return useQuery({
+    queryKey: [api.draws.list.path, limit],
+    queryFn: async () => {
+      const url = buildUrl(api.draws.list.path) + `?limit=${limit}`;
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch draws");
+      return api.draws.list.responses[200].parse(await res.json());
+    },
+  });
+}
+
+export function useDrawStats() {
+  return useQuery({
+    queryKey: [api.draws.stats.path],
+    queryFn: async () => {
+      const res = await fetch(api.draws.stats.path, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch stats");
+      return api.draws.stats.responses[200].parse(await res.json());
+    },
+  });
+}
+
+export function usePredictions() {
+  return useQuery({
+    queryKey: [api.predictions.list.path],
+    queryFn: async () => {
+      const res = await fetch(api.predictions.list.path, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch predictions history");
+      return api.predictions.list.responses[200].parse(await res.json());
+    },
+  });
+}
+
+// ============================================
+// MUTATION HOOKS
+// ============================================
+
+export function useSyncDraws() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await fetch(api.draws.sync.path, {
+        method: api.draws.sync.method,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to sync draws");
+      return api.draws.sync.responses[200].parse(await res.json());
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.draws.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.draws.stats.path] });
+    },
+  });
+}
+
+export function useGeneratePrediction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await fetch(api.predictions.generate.path, {
+        method: api.predictions.generate.method,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to generate prediction");
+      return api.predictions.generate.responses[200].parse(await res.json());
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.predictions.list.path] });
+    },
+  });
+}

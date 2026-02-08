@@ -1,38 +1,60 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { db } from "./db";
+import { draws, predictions, type InsertDraw, type InsertPrediction } from "@shared/schema";
+import { eq, desc, sql } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  // Draws
+  getDraws(limit?: number): Promise<typeof draws.$inferSelect[]>;
+  getLatestDrawDate(): Promise<Date | null>;
+  createDraw(draw: InsertDraw): Promise<typeof draws.$inferSelect>;
+  createDraws(drawsList: InsertDraw[]): Promise<void>;
+  
+  // Predictions
+  createPrediction(prediction: InsertPrediction): Promise<typeof predictions.$inferSelect>;
+  getPredictions(): Promise<typeof predictions.$inferSelect[]>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getDraws(limit = 100): Promise<typeof draws.$inferSelect[]> {
+    return await db.select()
+      .from(draws)
+      .orderBy(desc(draws.drawDate))
+      .limit(limit);
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getLatestDrawDate(): Promise<Date | null> {
+    const result = await db.select({ date: draws.drawDate })
+      .from(draws)
+      .orderBy(desc(draws.drawDate))
+      .limit(1);
+    
+    return result.length > 0 ? new Date(result[0].date) : null;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createDraw(draw: InsertDraw): Promise<typeof draws.$inferSelect> {
+    const [newDraw] = await db.insert(draws).values(draw).returning();
+    return newDraw;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createDraws(drawsList: InsertDraw[]): Promise<void> {
+    if (drawsList.length === 0) return;
+    // Batch insert with onConflictDoNothing to avoid duplicates
+    await db.insert(draws)
+      .values(drawsList)
+      .onConflictDoNothing({ target: draws.drawDate });
+  }
+
+  async createPrediction(prediction: InsertPrediction): Promise<typeof predictions.$inferSelect> {
+    const [newPred] = await db.insert(predictions).values(prediction).returning();
+    return newPred;
+  }
+
+  async getPredictions(): Promise<typeof predictions.$inferSelect[]> {
+    return await db.select()
+      .from(predictions)
+      .orderBy(desc(predictions.generatedAt))
+      .limit(20);
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
