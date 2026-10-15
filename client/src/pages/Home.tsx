@@ -72,11 +72,11 @@ export default function Home() {
               <Database className="w-6 h-6 text-primary" />
             </div>
             <h1 className="text-3xl font-display font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-white/60">
-              NY Lotto Predictor
+              NY Lotto 6/59 Ensemble
             </h1>
           </motion.div>
           <p className="text-muted-foreground max-w-md font-mono text-sm">
-            Ensemble Markov-Viterbi models for probabilistic lottery analysis.
+            A reproducible research console for the uploaded Markov · Viterbi HMM · sum · RF · NN pipeline.
           </p>
         </div>
 
@@ -181,6 +181,7 @@ export default function Home() {
                           numbers={pred.numbers}
                           score={pred.score}
                           reasoning={pred.reasoning}
+                          details={pred.details}
                         />
                       ))}
                     </div>
@@ -191,26 +192,42 @@ export default function Home() {
               <TabsContent value="methodology">
                 <Card className="glass-panel border-border/50">
                   <CardContent className="p-6 prose prose-invert max-w-none">
-                    <h3 className="font-display text-xl text-primary mb-4">Ensemble Model Architecture</h3>
+                    <h3 className="font-display text-xl text-primary mb-4">Uploaded ensemble architecture</h3>
                     <p className="text-muted-foreground">
-                      This predictor uses a sophisticated ensemble of statistical models to identify patterns in lottery draws.
-                      While lottery numbers are theoretically random, physical systems often exhibit subtle biases or short-term trends.
+                      The app now follows the uploaded NY Lotto (6/59) specification against the synced Socrata history.
+                      It is an analysis aid, not a guarantee of future lottery outcomes.
                     </p>
                     
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-6">
                       <div>
-                        <h4 className="font-bold text-white mb-2">Markov Chain Analysis</h4>
+                        <h4 className="font-bold text-white mb-2">Markov transitions</h4>
                         <p className="text-sm text-muted-foreground">
-                          Calculates the transition probabilities between numbers. If number 5 is drawn, what is the probability
-                          that number 12 will be drawn in the next position? This builds a 59x59 transition matrix.
+                          Flattens the chronological draw stream into a 59 × 59 next-number probability matrix,
+                          then scores candidates from the latest draw.
                         </p>
                       </div>
                       
                       <div>
-                        <h4 className="font-bold text-white mb-2">Viterbi Algorithm</h4>
+                        <h4 className="font-bold text-white mb-2">Sum transitions + Viterbi</h4>
                         <p className="text-sm text-muted-foreground">
-                          Finds the most likely sequence of hidden states (future numbers) based on observed events (past draws).
-                          This helps identify "paths" of numbers that frequently occur together.
+                          Autocorrelation discovers key lags, while a quantile-binned HMM predicts the next sum state
+                          and maps that state back to number preferences.
+                        </p>
+                      </div>
+
+                      <div>
+                        <h4 className="font-bold text-white mb-2">RF + NN features</h4>
+                        <p className="text-sm text-muted-foreground">
+                          Each draw becomes a feature vector containing normalized numbers, sum, gaps, consecutive pairs,
+                          odd/low/high balance, and the optional bonus.
+                        </p>
+                      </div>
+
+                      <div>
+                        <h4 className="font-bold text-white mb-2">Weighted voting + filters</h4>
+                        <p className="text-sm text-muted-foreground">
+                          Markov 2.0 · HMM 1.5 · sum 1.0 · RF 2.0 · NN 1.5 · frequency 0.5.
+                          Candidate tickets are sampled from the combined ranking and checked against seven filters.
                         </p>
                       </div>
                     </div>

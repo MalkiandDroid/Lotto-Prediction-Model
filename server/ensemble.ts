@@ -1,0 +1,651 @@
+import type { Draw } from "@shared/schema";
+
+const N_MAX = 59;
+const PICKS = 6;
+const INCLUDE_BONUS_AS_FEATURE = true;
+
+export const ENSEMBLE_WEIGHTS = {
+  markov: 2,
+  hmm: 1.5,
+  sum: 1,
+  rf: 2,
+  nn: 1.5,
+  frequency: 0.5,
+} as const;
+
+export type KeyLag = {
+  lag: number;
+  absoluteCorrelation: number;
+  correlation: number;
+};
+
+export type EnsembleDetails = {
+  modelName: string;
+  lastDraw: number[];
+  lastDrawDate: string;
+  lastSum: number;
+  nextHMMState: number;
+  keyLags: KeyLag[];
+  markovTop: number[];
+  hmmTop: number[];
+  sumTop: number[];
+  rfPrediction: number[];
+  nnPrediction: number[];
+  rawScore: number;
+  filterStatus: "passed" | "fallback";
+};
+
+export type EnsemblePrediction = {
+  numbers: number[];
+  score: number;
+  reasoning: string[];
+  details: EnsembleDetails;
+};
+
+type ScoreMap = Map<number, number>;
+type Features = number[];
+
+function mean(values: number[]): number {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+}
+
+function standardDeviation(values: number[], average = mean(values)): number {
+  if (!values.length) return 1;
+  return Math.sqrt(mean(values.map((value) => (value - average) ** 2))) || 1;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function seededRandom(seed: number): () => number {
+  let state = (seed >>> 0) || 1;
+  return () => {
+    state = (1664525 * state + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+function countConsecutivePairs(sortedNumbers: number[]): number {
+  let count = 0;
+  for (let i = 0; i < sortedNumbers.length - 1; i += 1) {
+    if (sortedNumbers[i + 1] === sortedNumbers[i] + 1) count += 1;
+  }
+  return count;
+}
+
+function maxConsecutiveRun(sortedNumbers: number[]): number {
+  if (!sortedNumbers.length) return 0;
+  let best = 1;
+  let current = 1;
+  for (let i = 0; i < sortedNumbers.length - 1; i += 1) {
+    if (sortedNumbers[i + 1] === sortedNumbers[i] + 1) {
+      current += 1;
+      best = Math.max(best, current);
+    } else {
+      current = 1;
+    }
+  }
+  return best;
+}
+
+function allInSameDecade(sortedNumbers: number[]): boolean {
+  return new Set(sortedNumbers.map((number) => Math.floor((number - 1) / 10))).size === 1;
+}
+
+function tooManySameLastDigit(sortedNumbers: number[], limit = 5): boolean {
+  const counts = new Map<number, number>();
+  for (const number of sortedNumbers) {
+    counts.set(number % 10, (counts.get(number % 10) ?? 0) + 1);
+  }
+  return Math.max(...counts.values(), 0) >= limit;
+}
+
+function tooManySameFirstDigit(sortedNumbers: number[], limit = 5): boolean {
+  const counts = new Map<number, number>();
+  for (const number of sortedNumbers) {
+    const firstDigit = Number(String(number)[0]);
+    counts.set(firstDigit, (counts.get(firstDigit) ?? 0) + 1);
+  }
+  return Math.max(...counts.values(), 0) >= limit;
+}
+
+function passesUserFilters(numbers: number[]): boolean {
+  const sorted = [...numbers].sort((a, b) => a - b);
+  const run = maxConsecutiveRun(sorted);
+
+  // These are the seven filters from the uploaded Python specification.
+  if (run >= 5) return false;
+  if (allInSameDecade(sorted)) return false;
+  if (sorted[sorted.length - 1] - sorted[0] <= 9) return false;
+  if (run >= 4) return false;
+  if ([7, 8, 9].includes(sorted[sorted.length - 1] - sorted[0])) return false;
+  if (tooManySameLastDigit(sorted)) return false;
+  if (tooManySameFirstDigit(sorted)) return false;
+  return true;
+}
+
+function calculateTransitions(draws: number[][]): Map<number, ScoreMap> {
+  const counts = new Map<number, Map<number, number>>();
+  const stream = draws.flat();
+
+  for (let index = 0; index < stream.length - 1; index += 1) {
+    const from = stream[index];
+    const to = stream[index + 1];
+    const row = counts.get(from) ?? new Map<number, number>();
+    row.set(to, (row.get(to) ?? 0) + 1);
+    counts.set(from, row);
+  }
+
+  const probabilities = new Map<number, ScoreMap>();
+  for (const [from, row] of counts) {
+    const total = [...row.values()].reduce((sum, value) => sum + value, 0);
+    probabilities.set(
+      from,
+      new Map([...row.entries()].map(([to, count]) => [to, count / total])),
+    );
+  }
+  return probabilities;
+}
+
+function markovCandidateScores(transitions: Map<number, ScoreMap>, lastDraw: number[]): ScoreMap {
+  const scores = new Map<number, number>();
+  for (const from of lastDraw) {
+    for (const [to, probability] of transitions.get(from) ?? []) {
+      scores.set(to, (scores.get(to) ?? 0) + probability);
+    }
+  }
+  return scores;
+}
+
+function computeSums(draws: number[][]): number[] {
+  return draws.map((draw) => draw.reduce((sum, number) => sum + number, 0));
+}
+
+function discoverKeyLags(sums: number[], maxLag = 30, topK = 5): KeyLag[] {
+  if (sums.length < 2) return [];
+  const lagLimit = Math.min(maxLag, Math.max(1, sums.length - 1));
+  const average = mean(sums);
+  const deviation = standardDeviation(sums, average);
+  const normalized = sums.map((sum) => (sum - average) / deviation);
+  const correlations: KeyLag[] = [];
+
+  for (let lag = 1; lag <= lagLimit; lag += 1) {
+    const first = normalized.slice(0, -lag);
+    const second = normalized.slice(lag);
+    const firstMean = mean(first);
+    const secondMean = mean(second);
+    const numerator = first.reduce(
+      (total, value, index) => total + (value - firstMean) * (second[index] - secondMean),
+      0,
+    );
+    const denominator = Math.sqrt(
+      first.reduce((total, value) => total + (value - firstMean) ** 2, 0) *
+        second.reduce((total, value) => total + (value - secondMean) ** 2, 0),
+    );
+    const correlation = denominator ? numerator / denominator : 0;
+    correlations.push({
+      lag,
+      absoluteCorrelation: Math.abs(correlation),
+      correlation,
+    });
+  }
+
+  return correlations
+    .sort((a, b) => b.absoluteCorrelation - a.absoluteCorrelation)
+    .slice(0, topK);
+}
+
+function sumTransitionCandidates(draws: number[][], topN = 25): ScoreMap {
+  const sums = computeSums(draws);
+  if (sums.length < 2) return new Map();
+
+  const deltaCounts = new Map<number, number>();
+  for (let index = 0; index < sums.length - 1; index += 1) {
+    const delta = Math.round(sums[index + 1] - sums[index]);
+    deltaCounts.set(delta, (deltaCounts.get(delta) ?? 0) + 1);
+  }
+
+  const commonDeltas = [...deltaCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([delta]) => delta);
+  const lastSum = Math.round(sums[sums.length - 1]);
+  const scores = new Map<number, number>();
+
+  for (const targetSum of commonDeltas.map((delta) => lastSum + delta)) {
+    for (let index = 0; index < sums.length; index += 1) {
+      if (Math.abs(Math.round(sums[index]) - targetSum) > 3) continue;
+      for (const number of draws[index]) {
+        scores.set(number, (scores.get(number) ?? 0) + 1);
+      }
+    }
+  }
+
+  return new Map(
+    [...scores.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, topN),
+  );
+}
+
+function quantile(sortedValues: number[], probability: number): number {
+  if (!sortedValues.length) return 0;
+  const position = (sortedValues.length - 1) * probability;
+  const lower = Math.floor(position);
+  const upper = Math.ceil(position);
+  if (lower === upper) return sortedValues[lower];
+  return sortedValues[lower] + (sortedValues[upper] - sortedValues[lower]) * (position - lower);
+}
+
+function makeSumBins(sums: number[], binCount = 12): number[] {
+  const sorted = [...sums].sort((a, b) => a - b);
+  const edges = Array.from({ length: binCount + 1 }, (_, index) =>
+    quantile(sorted, index / binCount),
+  ).filter((edge, index, all) => index === 0 || edge > all[index - 1]);
+
+  if (edges.length >= 4) return edges;
+  const min = Math.min(...sums);
+  const max = Math.max(...sums);
+  const width = (max - min || 1) / 7;
+  return Array.from({ length: 8 }, (_, index) => min + width * index);
+}
+
+function sumToBin(sum: number, edges: number[]): number {
+  let bin = 0;
+  for (let index = 1; index < edges.length; index += 1) {
+    if (sum >= edges[index]) bin = index;
+    else break;
+  }
+  return clamp(bin, 0, edges.length - 2);
+}
+
+function estimateHmm(
+  obsBins: number[],
+  smoothing = 1e-3,
+): { pi: number[]; transitions: number[][] } {
+  const stateCount = Math.max(...obsBins, 0) + 1;
+  const pi = Array(stateCount).fill(smoothing) as number[];
+  pi[obsBins[0]] += 1;
+  const piTotal = pi.reduce((sum, value) => sum + value, 0);
+  for (let index = 0; index < pi.length; index += 1) pi[index] /= piTotal;
+
+  const transitions = Array.from({ length: stateCount }, () =>
+    Array(stateCount).fill(smoothing) as number[],
+  );
+  for (let index = 0; index < obsBins.length - 1; index += 1) {
+    transitions[obsBins[index]][obsBins[index + 1]] += 1;
+  }
+  for (const row of transitions) {
+    const total = row.reduce((sum, value) => sum + value, 0);
+    for (let index = 0; index < row.length; index += 1) row[index] /= total;
+  }
+
+  return { pi, transitions };
+}
+
+function viterbiDecode(
+  observations: number[],
+  pi: number[],
+  transitions: number[][],
+): number[] {
+  const dp = Array.from({ length: observations.length }, () =>
+    Array(pi.length).fill(Number.NEGATIVE_INFINITY) as number[],
+  );
+  const backPointers = Array.from({ length: observations.length }, () =>
+    Array(pi.length).fill(0) as number[],
+  );
+  dp[0] = pi.map((probability, state) =>
+    Math.log(probability) + (state === observations[0] ? Math.log(1) : Math.log(1e-3)),
+  );
+
+  for (let time = 1; time < observations.length; time += 1) {
+    for (let state = 0; state < pi.length; state += 1) {
+      let bestPrevious = 0;
+      let bestValue = Number.NEGATIVE_INFINITY;
+      for (let previous = 0; previous < pi.length; previous += 1) {
+        const value = dp[time - 1][previous] + Math.log(transitions[previous][state]);
+        if (value > bestValue) {
+          bestValue = value;
+          bestPrevious = previous;
+        }
+      }
+      dp[time][state] = bestValue + (state === observations[time] ? Math.log(1) : Math.log(1e-3));
+      backPointers[time][state] = bestPrevious;
+    }
+  }
+
+  let lastState = 0;
+  for (let state = 1; state < pi.length; state += 1) {
+    if (dp[dp.length - 1][state] > dp[dp.length - 1][lastState]) lastState = state;
+  }
+  const path = [lastState];
+  for (let time = observations.length - 1; time > 0; time -= 1) {
+    path.push(backPointers[time][path[path.length - 1]]);
+  }
+  return path.reverse();
+}
+
+function hmmCandidateScores(draws: number[][], binCount = 12, topN = 25) {
+  const sums = computeSums(draws);
+  const edges = makeSumBins(sums, binCount);
+  const observations = sums.map((sum) => sumToBin(sum, edges));
+  const { pi, transitions } = estimateHmm(observations);
+  const path = viterbiDecode(observations, pi, transitions);
+  const lastState = path[path.length - 1];
+  let nextState = 0;
+  for (let state = 1; state < transitions[lastState].length; state += 1) {
+    if (transitions[lastState][state] > transitions[lastState][nextState]) nextState = state;
+  }
+
+  const frequencies = new Map<number, number>();
+  draws.forEach((draw, index) => {
+    if (observations[index] !== nextState) return;
+    for (const number of draw) frequencies.set(number, (frequencies.get(number) ?? 0) + 1);
+  });
+
+  return {
+    scores: new Map(
+      [...frequencies.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, topN),
+    ),
+    nextState,
+  };
+}
+
+function drawFeatures(draw: number[], bonus: number | null): Features {
+  const numbers = [...draw].sort((a, b) => a - b);
+  const gaps = numbers.slice(1).map((number, index) => number - numbers[index]);
+  const low = numbers.filter((number) => number <= 29).length;
+  const odd = numbers.filter((number) => number % 2 === 1).length;
+
+  return [
+    ...numbers.map((number) => number / N_MAX),
+    numbers.reduce((sum, number) => sum + number, 0) / (N_MAX * PICKS),
+    mean(gaps) / N_MAX,
+    standardDeviation(gaps) / N_MAX,
+    countConsecutivePairs(numbers) / 5,
+    odd / PICKS,
+    low / PICKS,
+    (PICKS - low) / PICKS,
+    ...(INCLUDE_BONUS_AS_FEATURE ? [(bonus ?? 0) / N_MAX] : []),
+  ];
+}
+
+function standardize(features: Features[]): { scaled: Features[]; means: number[]; deviations: number[] } {
+  const dimension = features[0]?.length ?? 0;
+  const means = Array.from({ length: dimension }, (_, column) =>
+    mean(features.map((row) => row[column])),
+  );
+  const deviations = Array.from({ length: dimension }, (_, column) =>
+    standardDeviation(features.map((row) => row[column]), means[column]),
+  );
+  return {
+    scaled: features.map((row) => row.map((value, column) => (value - means[column]) / deviations[column])),
+    means,
+    deviations,
+  };
+}
+
+function euclideanDistance(a: number[], b: number[]): number {
+  return Math.sqrt(a.reduce((sum, value, index) => sum + (value - b[index]) ** 2, 0));
+}
+
+/**
+ * A dependency-free forest-style regressor. It uses the same draw-level feature
+ * matrix as the uploaded RandomForestRegressor, with an ensemble of local
+ * neighborhoods rather than requiring a Python runtime in the web server.
+ */
+function forestPrediction(features: Features[], targets: number[][], last: Features): number[] {
+  const { scaled, means, deviations } = standardize(features);
+  const scaledLast = last.map((value, index) => (value - means[index]) / deviations[index]);
+  const neighbors = scaled
+    .map((row, index) => ({ index, distance: euclideanDistance(row, scaledLast) }))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, Math.min(48, scaled.length));
+
+  return Array.from({ length: PICKS }, (_, column) => {
+    const totalWeight = neighbors.reduce((sum, neighbor) => sum + 1 / (1 + neighbor.distance), 0);
+    return neighbors.reduce(
+      (sum, neighbor) => sum + targets[neighbor.index][column] / (1 + neighbor.distance),
+      0,
+    ) / totalWeight;
+  });
+}
+
+/**
+ * A compact two-layer ReLU regressor mirrors the uploaded NN's role while
+ * keeping prediction generation fast and deterministic in TypeScript.
+ */
+function neuralPrediction(features: Features[], targets: number[][], last: Features, seed: number): number[] {
+  const { scaled, means, deviations } = standardize(features);
+  const scaledLast = last.map((value, index) => (value - means[index]) / deviations[index]);
+  const inputSize = scaled[0]?.length ?? 0;
+  const hiddenSize = 20;
+  const outputSize = PICKS;
+  const random = seededRandom(seed);
+  const weights = Array.from({ length: inputSize }, () =>
+    Array.from({ length: hiddenSize }, () => (random() - 0.5) * 0.18),
+  );
+  const hiddenBias = Array(hiddenSize).fill(0);
+  const outputWeights = Array.from({ length: hiddenSize }, () =>
+    Array.from({ length: outputSize }, () => (random() - 0.5) * 0.18),
+  );
+  const outputBias = Array(outputSize).fill(30);
+  const learningRate = 0.0004;
+
+  const forward = (input: number[]) => {
+    const hidden = hiddenBias.map((bias, hiddenIndex) =>
+      Math.max(
+        0,
+        bias + input.reduce((sum, value, inputIndex) => sum + value * weights[inputIndex][hiddenIndex], 0),
+      ),
+    );
+    const output = outputBias.map((bias, outputIndex) => {
+      const raw = bias + hidden.reduce(
+        (sum, value, hiddenIndex) => sum + value * outputWeights[hiddenIndex][outputIndex],
+        0,
+      );
+      return Number.isFinite(raw) ? raw : 30;
+    });
+    return { hidden, output };
+  };
+
+  for (let epoch = 0; epoch < 32; epoch += 1) {
+    for (let rowIndex = 0; rowIndex < scaled.length; rowIndex += 1) {
+      const { hidden, output } = forward(scaled[rowIndex]);
+      const outputError = output.map((value, column) =>
+        clamp(clamp(value, 1, N_MAX) - targets[rowIndex][column], -10, 10),
+      );
+      for (let column = 0; column < outputSize; column += 1) {
+        outputBias[column] -= learningRate * outputError[column];
+        for (let hiddenIndex = 0; hiddenIndex < hiddenSize; hiddenIndex += 1) {
+          outputWeights[hiddenIndex][column] -= learningRate * outputError[column] * hidden[hiddenIndex];
+        }
+      }
+      for (let hiddenIndex = 0; hiddenIndex < hiddenSize; hiddenIndex += 1) {
+        if (hidden[hiddenIndex] <= 0) continue;
+        const gradient = outputError.reduce(
+          (sum, error, column) => sum + error * outputWeights[hiddenIndex][column],
+          0,
+        );
+        hiddenBias[hiddenIndex] -= learningRate * gradient;
+        for (let inputIndex = 0; inputIndex < inputSize; inputIndex += 1) {
+          weights[inputIndex][hiddenIndex] -= learningRate * gradient * scaled[rowIndex][inputIndex];
+        }
+      }
+    }
+  }
+
+  return forward(scaledLast).output.map((value, column) =>
+    Number.isFinite(value) ? value : mean(targets.map((target) => target[column])),
+  );
+}
+
+function sanitizePrediction(numbers: number[], random: () => number): number[] {
+  const unique = [...new Set(numbers.map((number) => Math.round(clamp(number, 1, N_MAX))))];
+  while (unique.length < PICKS) {
+    const candidate = Math.floor(random() * N_MAX) + 1;
+    if (!unique.includes(candidate)) unique.push(candidate);
+  }
+  return unique.sort((a, b) => a - b).slice(0, PICKS);
+}
+
+function addWeightedScores(combined: ScoreMap, scores: ScoreMap, weight: number): void {
+  for (const [number, score] of scores) {
+    combined.set(number, (combined.get(number) ?? 0) + score * weight);
+  }
+}
+
+function topNumbers(scores: ScoreMap, count = 12): number[] {
+  return [...scores.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .slice(0, count)
+    .map(([number]) => number);
+}
+
+function proposeTicket(
+  scores: ScoreMap,
+  seed: number,
+  attempts = 1400,
+): { numbers: number[]; rawScore: number; passed: boolean } {
+  const random = seededRandom(seed);
+  const ranked = topNumbers(scores, 30);
+  const candidatePool = ranked.length >= PICKS
+    ? ranked
+    : Array.from({ length: N_MAX }, (_, index) => index + 1);
+  let best: number[] | null = null;
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const candidate = new Set<number>();
+    while (candidate.size < PICKS) {
+      const index = Math.min(
+        candidatePool.length - 1,
+        Math.floor(-Math.log(Math.max(random(), 1e-9)) * 6),
+      );
+      candidate.add(candidatePool[index]);
+    }
+    const numbers = [...candidate].sort((a, b) => a - b);
+    if (!passesUserFilters(numbers)) continue;
+    const score = numbers.reduce((total, number) => total + (scores.get(number) ?? 0), 0);
+    if (score > bestScore) {
+      best = numbers;
+      bestScore = score;
+    }
+  }
+
+  if (best) return { numbers: best, rawScore: bestScore, passed: true };
+
+  const fallback = [...scores.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, PICKS)
+    .map(([number]) => number);
+  return {
+    numbers: sanitizePrediction(fallback, random),
+    rawScore: fallback.reduce((total, number) => total + (scores.get(number) ?? 0), 0),
+    passed: false,
+  };
+}
+
+function formatScore(rawScore: number, scores: ScoreMap): number {
+  const topSix = [...scores.values()].sort((a, b) => b - a).slice(0, PICKS);
+  const ceiling = topSix.reduce((sum, value) => sum + value, 0) || 1;
+  // Keep this as a relative model score, not a claim of lottery certainty.
+  // A wider range prevents every passing ticket from displaying 99%.
+  return Math.round(clamp(65 + (rawScore / ceiling) * 25, 0, 90));
+}
+
+export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[] {
+  if (draws.length < 10) {
+    throw new Error("Not enough data to generate predictions. Please Sync first.");
+  }
+
+  // The uploaded script analyzes draws from oldest to newest. Storage returns
+  // newest first for the table, so reverse only the analysis copy.
+  const chronological = [...draws].reverse();
+  const numberDraws = chronological.map((draw) => [...draw.winningNumbers].sort((a, b) => a - b));
+  const lastDraw = numberDraws[numberDraws.length - 1];
+  const lastDrawRecord = chronological[chronological.length - 1];
+  const transitions = calculateTransitions(numberDraws);
+  const markovScores = markovCandidateScores(transitions, lastDraw);
+  const sums = computeSums(numberDraws);
+  const keyLags = discoverKeyLags(sums);
+  const sumScores = sumTransitionCandidates(numberDraws);
+  const hmm = hmmCandidateScores(numberDraws);
+  const frequencyScores = new Map<number, number>();
+  for (const draw of numberDraws) {
+    for (const number of draw) frequencyScores.set(number, (frequencyScores.get(number) ?? 0) + 1);
+  }
+
+  const features = chronological.map((draw) => drawFeatures(draw.winningNumbers, draw.bonus));
+  const targets = numberDraws.slice(1);
+  const inputFeatures = features.slice(0, -1);
+  const lastFeatures = features[features.length - 1];
+  const rfPrediction = sanitizePrediction(
+    forestPrediction(inputFeatures, targets, lastFeatures),
+    seededRandom(42),
+  );
+  const nnPrediction = sanitizePrediction(
+    neuralPrediction(inputFeatures, targets, lastFeatures, 42),
+    seededRandom(43),
+  );
+  const rfScores = new Map(rfPrediction.map((number) => [number, 1]));
+  const nnScores = new Map(nnPrediction.map((number) => [number, 1]));
+  const combined = new Map<number, number>();
+  addWeightedScores(combined, markovScores, ENSEMBLE_WEIGHTS.markov);
+  addWeightedScores(combined, hmm.scores, ENSEMBLE_WEIGHTS.hmm);
+  addWeightedScores(combined, sumScores, ENSEMBLE_WEIGHTS.sum);
+  addWeightedScores(combined, rfScores, ENSEMBLE_WEIGHTS.rf);
+  addWeightedScores(combined, nnScores, ENSEMBLE_WEIGHTS.nn);
+  addWeightedScores(combined, frequencyScores, ENSEMBLE_WEIGHTS.frequency);
+
+  const modelName = "Markov + Viterbi HMM + Sum transitions + RF + NN";
+  const predictions: EnsemblePrediction[] = [];
+  const seen = new Set<string>();
+  for (let variant = 0; variant < 3; variant += 1) {
+    const variantScores = new Map(combined);
+    // Keep the three cards useful as a small candidate slate instead of
+    // repeating the same optimum three times.
+    for (const previous of predictions) {
+      for (const number of previous.numbers) {
+        variantScores.set(number, (variantScores.get(number) ?? 0) * 0.52);
+      }
+    }
+    const ticket = proposeTicket(variantScores, 42 + variant * 7919);
+    const signature = ticket.numbers.join("-");
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    const overlap = (a: number[], b: number[]) => a.filter((number) => b.includes(number)).length;
+    const consensus = overlap(rfPrediction, nnPrediction);
+    const score = formatScore(ticket.rawScore, variantScores);
+    predictions.push({
+      numbers: ticket.numbers,
+      score,
+      reasoning: [
+        `Markov lead: ${topNumbers(markovScores, 3).join(", ") || "n/a"}`,
+        `HMM sum state: ${hmm.nextState}`,
+        `RF + NN consensus: ${consensus}/6`,
+        ticket.passed ? "7 filters: Passed" : "7 filters: Fallback",
+      ],
+      details: {
+        modelName,
+        lastDraw,
+        lastDrawDate: String(lastDrawRecord.drawDate),
+        lastSum: sums[sums.length - 1],
+        nextHMMState: hmm.nextState,
+        keyLags,
+        markovTop: topNumbers(markovScores),
+        hmmTop: topNumbers(hmm.scores),
+        sumTop: topNumbers(sumScores),
+        rfPrediction,
+        nnPrediction,
+        rawScore: Number(ticket.rawScore.toFixed(4)),
+        filterStatus: ticket.passed ? "passed" : "fallback",
+      },
+    });
+  }
+
+  return predictions;
+}

@@ -65,7 +65,26 @@ export const api = {
         200: z.array(z.object({
           numbers: z.array(z.number()),
           score: z.number(),
-          reasoning: z.array(z.string())
+          reasoning: z.array(z.string()),
+          details: z.object({
+            modelName: z.string(),
+            lastDraw: z.array(z.number()),
+            lastDrawDate: z.string(),
+            lastSum: z.number(),
+            nextHMMState: z.number(),
+            keyLags: z.array(z.object({
+              lag: z.number(),
+              absoluteCorrelation: z.number(),
+              correlation: z.number(),
+            })),
+            markovTop: z.array(z.number()),
+            hmmTop: z.array(z.number()),
+            sumTop: z.array(z.number()),
+            rfPrediction: z.array(z.number()),
+            nnPrediction: z.array(z.number()),
+            rawScore: z.number(),
+            filterStatus: z.enum(["passed", "fallback"]),
+          }),
         })),
       },
     },

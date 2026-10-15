@@ -1,16 +1,20 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { motion } from "framer-motion";
-import { Sparkles, BrainCircuit } from "lucide-react";
+import { Sparkles, BrainCircuit, GitBranch, Sigma, SlidersHorizontal } from "lucide-react";
+import type { PredictionResponse } from "@shared/routes";
+
+type PredictionDetails = PredictionResponse[number]["details"];
 
 interface PredictionProps {
   numbers: number[];
   score: number;
   reasoning: string[];
   index: number;
+  details: PredictionDetails;
 }
 
-export function PredictionCard({ numbers, score, reasoning, index }: PredictionProps) {
+export function PredictionCard({ numbers, score, reasoning, index, details }: PredictionProps) {
   // Sort numbers for display
   const sortedNumbers = [...numbers].sort((a, b) => a - b);
 
@@ -32,7 +36,7 @@ export function PredictionCard({ numbers, score, reasoning, index }: PredictionP
               </div>
               <div>
                 <h4 className="font-display font-bold text-lg">Ensemble #{index + 1}</h4>
-                <p className="text-xs text-muted-foreground font-mono">Markov-Viterbi Model</p>
+                <p className="text-xs text-muted-foreground font-mono">Full ensemble pass</p>
               </div>
             </div>
             <div className="flex flex-col items-end">
@@ -67,6 +71,27 @@ export function PredictionCard({ numbers, score, reasoning, index }: PredictionP
                   {reason}
                 </Badge>
               ))}
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-3 gap-2 border-t border-white/5 pt-4">
+            <div className="rounded-lg bg-background/30 p-2">
+              <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                <GitBranch className="h-3 w-3 text-primary" /> Markov
+              </div>
+              <p className="truncate font-mono text-xs text-foreground">{details.markovTop.slice(0, 3).join(" · ") || "—"}</p>
+            </div>
+            <div className="rounded-lg bg-background/30 p-2">
+              <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                <Sigma className="h-3 w-3 text-accent" /> HMM
+              </div>
+              <p className="font-mono text-xs text-foreground">state {details.nextHMMState}</p>
+            </div>
+            <div className="rounded-lg bg-background/30 p-2">
+              <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                <SlidersHorizontal className="h-3 w-3 text-primary" /> Filters
+              </div>
+              <p className="font-mono text-xs text-foreground">{details.filterStatus === "passed" ? "7 / 7 pass" : "fallback"}</p>
             </div>
           </div>
         </CardContent>
