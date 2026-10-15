@@ -3,6 +3,7 @@ import type { Server } from "http";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { generateEnsemblePredictions } from "./ensemble";
+import { analyzeDigitMutations } from "./digit-mutation";
 
 function parseWinningNumbers(s: string): number[] {
   return s.trim().split(/\s+/).map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
@@ -84,6 +85,22 @@ export async function registerRoutes(
     frequencies.sort((a, b) => b.frequency - a.frequency);
     
     res.json({ frequencies, totalDraws });
+  });
+
+  app.get(api.digitMutations.get.path, async (_req, res) => {
+    const history = await storage.getDraws(5000);
+    const chronological = [...history].reverse();
+    // Keep the diagnostics payload focused on a recent, inspectable window.
+    // The analyzer itself accepts any raw chronological draw sequence.
+    const recentDraws = chronological.slice(-25).map((draw) => [...draw.winningNumbers]);
+    const diagnostics = analyzeDigitMutations(recentDraws, {
+      seed: 0,
+      allowCrossDrawTransitions: false,
+      transitionLimit: 8,
+      maxFindingsPerTransition: 80,
+      maxCounts: 60,
+    });
+    res.json(diagnostics);
   });
 
   app.post(api.predictions.generate.path, async (req, res) => {

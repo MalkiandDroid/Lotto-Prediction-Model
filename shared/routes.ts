@@ -1,6 +1,85 @@
 import { z } from 'zod';
 import { insertDrawSchema, draws, predictions } from './schema';
 
+const digitTokenSchema = z.object({
+  drawIndex: z.number(),
+  sourceNumberIndex: z.number(),
+  digitOffset: z.number(),
+  concatenatedOffset: z.number(),
+  digit: z.string(),
+  numberValue: z.number(),
+});
+
+const digitRepresentationSchema = z.object({
+  drawIndex: z.number(),
+  numbers: z.array(z.number()),
+  variableWidth: z.string(),
+  fixedWidth: z.string(),
+  variableTokens: z.array(digitTokenSchema),
+  fixedTokens: z.array(digitTokenSchema),
+});
+
+const digitFindingSchema = z.object({
+  sourceDrawIndex: z.number(),
+  targetDrawIndex: z.number(),
+  sourceNumberIndices: z.array(z.number()),
+  targetNumberIndices: z.array(z.number()),
+  sourceDigitOffsets: z.array(z.number()),
+  targetDigitOffsets: z.array(z.number()),
+  operator: z.enum([
+    "digit-shift",
+    "substring-window",
+    "repeated-substring",
+    "alignment-shift",
+    "cross-number-boundary",
+    "cross-draw-boundary",
+  ]),
+  direction: z.enum(["forward", "backward", "aligned", "source-to-target"]),
+  sourceSubstring: z.string(),
+  targetSubstring: z.string(),
+  outputSubstring: z.string(),
+  transitionPair: z.string(),
+  shift: z.number().nullable(),
+  crossesNumberBoundary: z.boolean(),
+  crossesDrawBoundary: z.boolean(),
+});
+
+const digitCountSchema = z.object({
+  transitionPair: z.string(),
+  operator: z.enum([
+    "digit-shift",
+    "substring-window",
+    "repeated-substring",
+    "alignment-shift",
+    "cross-number-boundary",
+    "cross-draw-boundary",
+  ]),
+  direction: z.enum(["forward", "backward", "aligned", "source-to-target"]),
+  outputSubstring: z.string(),
+  count: z.number(),
+});
+
+const digitDiagnosticsSchema = z.object({
+  seed: z.number(),
+  allowCrossDrawTransitions: z.boolean(),
+  analyzedDrawCount: z.number(),
+  analyzedTransitionCount: z.number(),
+  totalCandidateFindings: z.number(),
+  variableWidthRepresentation: z.literal("variable-width"),
+  fixedWidthRepresentation: z.literal("fixed-width-2-digit (explicit only)"),
+  representations: z.array(digitRepresentationSchema),
+  transitions: z.array(z.object({
+    previousDrawIndex: z.number(),
+    nextDrawIndex: z.number(),
+    sourceConcatenated: z.string(),
+    targetConcatenated: z.string(),
+    sourceFixedWidth: z.string(),
+    targetFixedWidth: z.string(),
+    candidates: z.array(digitFindingSchema),
+  })),
+  counts: z.array(digitCountSchema),
+});
+
 // ============================================
 // SHARED ERROR SCHEMAS
 // ============================================
@@ -54,6 +133,15 @@ export const api = {
           })),
           totalDraws: z.number(),
         }),
+      },
+    }
+  },
+  digitMutations: {
+    get: {
+      method: "GET" as const,
+      path: "/api/digit-mutations" as const,
+      responses: {
+        200: digitDiagnosticsSchema,
       },
     }
   },
@@ -117,4 +205,5 @@ export function buildUrl(path: string, params?: Record<string, string | number>)
 // TYPE HELPERS
 // ============================================
 export type DrawResponse = z.infer<typeof api.draws.list.responses[200]>;
+export type DigitMutationResponse = z.infer<typeof api.digitMutations.get.responses[200]>;
 export type PredictionResponse = z.infer<typeof api.predictions.generate.responses[200]>;

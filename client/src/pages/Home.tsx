@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { RefreshCw, Database, Wand2, BarChart2 } from "lucide-react";
-import { useDraws, useDrawStats, useSyncDraws, useGeneratePrediction } from "@/hooks/use-lotto";
+import {
+  useDraws,
+  useDrawStats,
+  useDigitMutationDiagnostics,
+  useSyncDraws,
+  useGeneratePrediction,
+} from "@/hooks/use-lotto";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -10,6 +16,7 @@ import { DrawsTable } from "@/components/DrawsTable";
 import { StatsChart } from "@/components/StatsChart";
 import { HeatmapGrid } from "@/components/HeatmapGrid";
 import { PredictionCard } from "@/components/PredictionCard";
+import { DigitMutationDiagnostics } from "@/components/DigitMutationDiagnostics";
 import { Separator } from "@/components/ui/separator";
 
 export default function Home() {
@@ -19,6 +26,7 @@ export default function Home() {
   // Data Hooks
   const { data: draws = [], isLoading: drawsLoading, refetch: refetchDraws } = useDraws();
   const { data: stats, isLoading: statsLoading } = useDrawStats();
+  const { data: digitDiagnostics, isLoading: digitDiagnosticsLoading } = useDigitMutationDiagnostics();
   
   // Mutations
   const { mutate: sync, isPending: isSyncing } = useSyncDraws();
@@ -137,6 +145,11 @@ export default function Home() {
             <StatsChart data={stats?.frequencies || []} isLoading={statsLoading} />
             <HeatmapGrid data={stats?.frequencies || []} isLoading={statsLoading} />
           </div>
+
+          <DigitMutationDiagnostics
+            data={digitDiagnostics}
+            isLoading={digitDiagnosticsLoading}
+          />
 
           <Separator className="bg-border/50" />
 

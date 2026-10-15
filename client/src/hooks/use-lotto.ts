@@ -29,6 +29,17 @@ export function useDrawStats() {
   });
 }
 
+export function useDigitMutationDiagnostics() {
+  return useQuery({
+    queryKey: [api.digitMutations.get.path],
+    queryFn: async () => {
+      const res = await fetch(api.digitMutations.get.path, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch digit mutation diagnostics");
+      return api.digitMutations.get.responses[200].parse(await res.json());
+    },
+  });
+}
+
 export function usePredictions() {
   return useQuery({
     queryKey: [api.predictions.list.path],
