@@ -1,10 +1,7 @@
 /**
- * Diagnostics-only digit mutation analysis.
- *
- * This module intentionally does not return number scores and is not imported
- * by the prediction ensemble. It keeps each draw's number boundaries and
- * source positions while exposing variable-width and explicitly labeled
- * fixed-width representations.
+ * Digit mutation diagnostics preserve boundaries and provenance. The full
+ * retrospective report is not fed directly into predictions; a compact
+ * adjacent-transition summary is exposed for cutoff-safe supervised features.
  */
 
 export type DigitOperator =
@@ -95,7 +92,8 @@ export type DigitMutationDiagnostics = {
 const DEFAULT_SEED = 0;
 const DEFAULT_MAX_FINDINGS = 120;
 const DEFAULT_MAX_COUNTS = 80;
-const DEFAULT_TRANSITION_LIMIT = 12;
+export const DIGIT_MUTATION_LAB_RECENT_TRANSITIONS = 12;
+const DEFAULT_TRANSITION_LIMIT = DIGIT_MUTATION_LAB_RECENT_TRANSITIONS;
 const MIN_WINDOW_LENGTH = 2;
 const MAX_WINDOW_LENGTH = 4;
 
@@ -481,6 +479,51 @@ function collectCandidates(
         a.outputSubstring.localeCompare(b.outputSubstring),
     )
     .slice(0, options.maxFindingsPerTransition ?? DEFAULT_MAX_FINDINGS);
+}
+
+export const DIGIT_MUTATION_LAB_FEATURE_KEYS = [
+  "operator:digit-shift",
+  "operator:substring-window",
+  "operator:repeated-substring",
+  "operator:alignment-shift",
+  "operator:cross-number-boundary",
+  "direction:forward",
+  "direction:backward",
+  "direction:aligned",
+  "direction:source-to-target",
+  "cross-number-boundary-fraction",
+  "finding-density",
+] as const;
+
+/** Compact summary of one completed lab transition using the lab's own findings. */
+export function summarizeDigitMutationTransition(
+  rawSourceDraw: number[],
+  rawTargetDraw: number[],
+): number[] {
+  const source = buildDigitRepresentation(rawSourceDraw, 0);
+  const target = buildDigitRepresentation(rawTargetDraw, 1);
+  const findings = collectCandidates(source, target, {
+    seed: DEFAULT_SEED,
+    allowCrossDrawTransitions: false,
+    maxFindingsPerTransition: DEFAULT_MAX_FINDINGS,
+  });
+  const total = findings.length;
+  if (!total) return Array(DIGIT_MUTATION_LAB_FEATURE_KEYS.length).fill(0);
+
+  const operators = [
+    "digit-shift",
+    "substring-window",
+    "repeated-substring",
+    "alignment-shift",
+    "cross-number-boundary",
+  ] as const;
+  const directions = ["forward", "backward", "aligned", "source-to-target"] as const;
+  return [
+    ...operators.map((operator) => findings.filter((finding) => finding.operator === operator).length / total),
+    ...directions.map((direction) => findings.filter((finding) => finding.direction === direction).length / total),
+    findings.filter((finding) => finding.crossesNumberBoundary).length / total,
+    total / DEFAULT_MAX_FINDINGS,
+  ];
 }
 
 function countFindings(findings: DigitCandidateFinding[]): DigitMutationCount[] {

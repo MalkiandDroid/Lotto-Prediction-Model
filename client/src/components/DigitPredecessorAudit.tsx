@@ -77,7 +77,7 @@ export function DigitPredecessorAudit({
             <div className="rounded-lg border border-accent/20 bg-accent/5 p-3 text-xs leading-relaxed text-muted-foreground">
               <p className="flex items-center gap-2 font-semibold text-accent">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
-                Diagnostics only — never used by ensemble scoring or ticket filters.
+                Audit report stays descriptive; cutoff-safe features feed a separate model component.
               </p>
               <p className="mt-1">
                 No wraparound: target digit − source digit must be −1, 0, or +1. The reported protocol is fixed in

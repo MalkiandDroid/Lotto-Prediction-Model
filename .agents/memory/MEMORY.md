@@ -1,0 +1,1 @@
+- [Leakage-safe mutation signals](mutation-feature-cutoffs.md) — recompute audit-derived model inputs at each historical cutoff; never train from full-history summaries.

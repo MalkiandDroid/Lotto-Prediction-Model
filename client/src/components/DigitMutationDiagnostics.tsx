@@ -53,13 +53,14 @@ export function DigitMutationDiagnostics({
             </CardTitle>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               Directional substring and digit-shift matches from the latest
-              chronological draw window. These findings are not validated
-              predictions and do not affect ticket generation.
+              chronological draw window. These displayed findings are exploratory;
+              the ensemble uses separate prior-only occurrence, recurrence, and
+              walk-forward features rather than this full-history report.
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <ShieldAlert className="h-4 w-4 text-accent" />
-            <span>Not in ensemble scoring</span>
+            <span>Cutoff-safe audit features feed the ensemble</span>
           </div>
         </div>
       </CardHeader>

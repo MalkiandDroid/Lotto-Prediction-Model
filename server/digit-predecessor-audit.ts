@@ -1,9 +1,10 @@
 /**
  * Exploratory target-number predecessor audit.
  *
- * This module is intentionally independent of the prediction ensemble. It
- * consumes raw chronological draw records and retains fixed-width source
- * positions without sorting the numbers within a draw.
+ * This audit consumes raw chronological draw records and retains fixed-width
+ * source positions without sorting the numbers within a draw. The retrospective
+ * report remains diagnostic; the ensemble separately derives cutoff-safe
+ * features from the same candidate rules.
  */
 
 export type AuditDraw = {
@@ -143,13 +144,13 @@ export type DigitPredecessorAudit = {
 };
 
 const ALLOWED_DELTAS = [-1, 0, 1] as const;
-const DEFAULT_WARMUP = 30;
+export const MUTATION_WALK_FORWARD_WARMUP = 30;
+export const MUTATION_AUDIT_RANDOM_SEED = 20261026;
 const MAX_CHAIN_DEPTH = 4;
 const MAX_CHAIN_PATHS_PER_ROOT = 5;
 const MAX_CHAIN_EXPANSIONS_PER_ROOT = 500;
 const RECENT_OCCURRENCES = 20;
 const RECENT_CHAIN_ROOTS = 8;
-const DEFAULT_SEED = 20261026;
 
 function encode(numbers: number[]): string {
   return numbers.map((number) => String(number).padStart(2, "0")).join("");
@@ -173,7 +174,7 @@ export function getFixedWidthWindows(numbers: number[]): AuditWindow[] {
   });
 }
 
-function compare(source: string, target: string) {
+export function compareDigitPatterns(source: string, target: string) {
   const temporalDigitDelta = [...target].map((digit, index) => Number(digit) - Number(source[index]));
   if (temporalDigitDelta.some((delta) => !ALLOWED_DELTAS.includes(delta as -1 | 0 | 1))) return null;
   return {
@@ -193,7 +194,7 @@ function makeFinding(
   window: AuditWindow,
 ): PredecessorFinding | null {
   const targetPattern = String(targetNumber).padStart(2, "0");
-  const deltas = compare(window.value, targetPattern);
+  const deltas = compareDigitPatterns(window.value, targetPattern);
   if (!deltas) return null;
   return {
     sourceDrawId: sourceDraw.id,
@@ -234,7 +235,7 @@ function scoreCounts(counts: Counts): ScoredCounts {
   };
 }
 
-function makeRandom(seed: number): () => number {
+export function seededRandomGenerator(seed: number): () => number {
   let state = seed >>> 0 || 1;
   return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -242,7 +243,7 @@ function makeRandom(seed: number): () => number {
   };
 }
 
-function randomCandidateSet(size: number, random: () => number): Set<number> {
+export function matchedRandomCandidateSet(size: number, random: () => number): Set<number> {
   const pool = Array.from({ length: 59 }, (_, index) => index + 1);
   for (let index = pool.length - 1; index > 0; index -= 1) {
     const swap = Math.floor(random() * (index + 1));
@@ -251,7 +252,7 @@ function randomCandidateSet(size: number, random: () => number): Set<number> {
   return new Set(pool.slice(0, Math.min(size, pool.length)));
 }
 
-function generateCandidates(sourceDraw: number[]): Set<number> {
+export function generateMutationCandidates(sourceDraw: number[]): Set<number> {
   const candidates = new Set<number>();
   for (const window of getFixedWidthWindows(sourceDraw)) {
     const sourceDigits = [...window.value].map(Number);
@@ -268,16 +269,33 @@ function generateCandidates(sourceDraw: number[]): Set<number> {
   return candidates;
 }
 
-function quantile(values: number[], fraction: number): number {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor((sorted.length - 1) * fraction)];
-}
+export type SumRegime = "low" | "middle" | "high";
 
-function classifyRegime(sum: number, pastSums: number[]): "low" | "middle" | "high" {
-  if (sum <= quantile(pastSums, 1 / 3)) return "low";
-  if (sum > quantile(pastSums, 2 / 3)) return "high";
-  return "middle";
+/** Expanding sum regimes use order-statistic cutoffs from draws strictly before each draw. */
+export function classifyHistoricalSumRegimes(rawChronologicalDraws: number[][]): SumRegime[] {
+  const sums = rawChronologicalDraws.map((draw) => draw.reduce((sum, number) => sum + number, 0));
+  const maxSum = 6 * 59;
+  const frequency = Array(maxSum + 1).fill(0) as number[];
+  let historyCount = 0;
+  const quantileFromFrequency = (fraction: number): number => {
+    if (!historyCount) return 0;
+    const targetRank = Math.floor((historyCount - 1) * fraction);
+    let cumulative = 0;
+    for (let sum = 0; sum < frequency.length; sum += 1) {
+      cumulative += frequency[sum];
+      if (cumulative > targetRank) return sum;
+    }
+    return maxSum;
+  };
+
+  return sums.map((sum) => {
+    const lowCutoff = quantileFromFrequency(1 / 3);
+    const highCutoff = quantileFromFrequency(2 / 3);
+    const regime: SumRegime = sum <= lowCutoff ? "low" : sum > highCutoff ? "high" : "middle";
+    frequency[sum] = (frequency[sum] ?? 0) + 1;
+    historyCount += 1;
+    return regime;
+  });
 }
 
 function evaluateWalkForward(
@@ -287,20 +305,21 @@ function evaluateWalkForward(
 ): DigitPredecessorAudit["walkForward"] {
   const model = { truePositives: 0, falsePositives: 0, falseNegatives: 0 };
   const baseline = { truePositives: 0, falsePositives: 0, falseNegatives: 0 };
-  const random = makeRandom(seed);
+  const random = seededRandomGenerator(seed);
   const regimeTotals = {
     low: { folds: 0, model: { truePositives: 0, falsePositives: 0, falseNegatives: 0 }, random: { truePositives: 0, falsePositives: 0, falseNegatives: 0 } },
     middle: { folds: 0, model: { truePositives: 0, falsePositives: 0, falseNegatives: 0 }, random: { truePositives: 0, falsePositives: 0, falseNegatives: 0 } },
     high: { folds: 0, model: { truePositives: 0, falsePositives: 0, falseNegatives: 0 }, random: { truePositives: 0, falsePositives: 0, falseNegatives: 0 } },
   };
+  const regimes = classifyHistoricalSumRegimes(draws.map((draw) => draw.winningNumbers));
   let folds = 0;
   let totalCandidates = 0;
 
   // At target index t, only draw t-1 and earlier data are available.
   for (let targetIndex = warmup + 1; targetIndex < draws.length; targetIndex += 1) {
     const sourceIndex = targetIndex - 1;
-    const candidates = generateCandidates(draws[sourceIndex].winningNumbers);
-    const randomSet = randomCandidateSet(candidates.size, random);
+    const candidates = generateMutationCandidates(draws[sourceIndex].winningNumbers);
+    const randomSet = matchedRandomCandidateSet(candidates.size, random);
     const actual = new Set(draws[targetIndex].winningNumbers);
     const modelHits = [...candidates].filter((number) => actual.has(number)).length;
     const randomHits = [...randomSet].filter((number) => actual.has(number)).length;
@@ -315,9 +334,7 @@ function evaluateWalkForward(
     folds += 1;
 
     // The regime thresholds are computed strictly before the source draw.
-    const priorSums = draws.slice(0, sourceIndex).map((draw) => draw.winningNumbers.reduce((a, b) => a + b, 0));
-    const sourceSum = draws[sourceIndex].winningNumbers.reduce((a, b) => a + b, 0);
-    const regime = classifyRegime(sourceSum, priorSums);
+    const regime = regimes[sourceIndex];
     regimeTotals[regime].folds += 1;
     regimeTotals[regime].model.truePositives += modelHits;
     regimeTotals[regime].model.falsePositives += candidates.size - modelHits;
@@ -387,7 +404,7 @@ function buildChains(
         truncated = true;
         return;
       }
-      const deltas = compare(window.value, current.value);
+      const deltas = compareDigitPatterns(window.value, current.value);
       if (!deltas) continue;
       const previousNode: ChainNode = {
         drawId: previousDraw.id,
@@ -425,8 +442,8 @@ export function analyzeDigitPredecessors(
 ): DigitPredecessorAudit {
   const targetNumber = options.targetNumber ?? 31;
   const chainDepth = Math.max(1, Math.min(MAX_CHAIN_DEPTH, Math.floor(options.chainDepth ?? 3)));
-  const randomSeed = options.randomSeed ?? DEFAULT_SEED;
-  const warmup = Math.max(1, Math.floor(options.warmupDraws ?? DEFAULT_WARMUP));
+  const randomSeed = options.randomSeed ?? MUTATION_AUDIT_RANDOM_SEED;
+  const warmup = Math.max(1, Math.floor(options.warmupDraws ?? MUTATION_WALK_FORWARD_WARMUP));
   // Copy arrays but preserve original source order.
   const draws = rawChronologicalDraws.map((draw) => ({ ...draw, winningNumbers: [...draw.winningNumbers] }));
   const occurrences: OccurrenceAudit[] = [];
@@ -534,7 +551,7 @@ export function analyzeDigitPredecessors(
       "Recurrence is descriptive across supplied history; chronological performance is summarized separately below.",
       "The rules are fixed in code but were not prospectively preregistered before the historical outcomes.",
       "The random baseline samples the same candidate-set size in each fold; it is not a significance test.",
-      "This diagnostic does not affect ensemble scores, ticket generation, filters, or stored predictions.",
+      "The final retrospective report is not injected into predictions; separate cutoff-specific occurrence, recurrence, and prior walk-forward features contribute to the Digit Mutation ensemble component.",
     ],
   };
 }

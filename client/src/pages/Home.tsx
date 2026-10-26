@@ -92,7 +92,7 @@ export default function Home() {
             </h1>
           </motion.div>
           <p className="text-muted-foreground max-w-md font-mono text-sm">
-            A reproducible research console for the uploaded Markov · Viterbi HMM · sum · RF · NN pipeline.
+            A reproducible research console for the Markov · Viterbi HMM · sum · RF · NN · digit mutation ensemble.
           </p>
         </div>
 
@@ -192,7 +192,7 @@ export default function Home() {
                       <BarChart2 className="w-12 h-12 text-muted-foreground mb-4 opacity-50" />
                       <h3 className="text-xl font-bold mb-2">Ready to Analyze</h3>
                       <p className="text-muted-foreground max-w-sm">
-                        Click "Generate Prediction" to run the Markov-Viterbi ensemble model on the historical dataset.
+                        Click "Generate Prediction" to run the Markov-Viterbi ensemble with cutoff-safe mutation evidence.
                       </p>
                     </motion.div>
                   ) : isGenerating ? (
@@ -248,14 +248,23 @@ export default function Home() {
                         <h4 className="font-bold text-white mb-2">RF + NN features</h4>
                         <p className="text-sm text-muted-foreground">
                           Each draw becomes a feature vector containing normalized numbers, sum, gaps, consecutive pairs,
-                          odd/low/high balance, and the optional bonus.
+                          odd/low/high balance, bonus and extra values, weekday and draw interval, plus cutoff-safe mutation evidence.
+                        </p>
+                      </div>
+
+                      <div>
+                        <h4 className="font-bold text-white mb-2">Digit mutation evidence</h4>
+                        <p className="text-sm text-muted-foreground">
+                          RF/NN receive rolling Mutation Lab operator/direction summaries. Candidate scores combine recent and
+                          historical target-occurrence matches, recurring predecessor patterns and two-draw chains, plus
+                          expanding walk-forward performance versus a matched random baseline. Each row uses only prior evidence.
                         </p>
                       </div>
 
                       <div>
                         <h4 className="font-bold text-white mb-2">Weighted voting + filters</h4>
                         <p className="text-sm text-muted-foreground">
-                          Markov 2.0 · HMM 1.5 · sum 1.0 · RF 2.0 · NN 1.5 · frequency 0.5.
+                          Markov 2.0 · HMM 1.5 · sum 1.0 · RF 2.0 · NN 1.5 · frequency 0.5 · digit mutation 1.0.
                           Candidate tickets are sampled from the combined ranking and checked against seven filters.
                         </p>
                       </div>

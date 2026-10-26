@@ -1,7 +1,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { motion } from "framer-motion";
-import { Sparkles, BrainCircuit, GitBranch, Sigma, SlidersHorizontal } from "lucide-react";
+import { Sparkles, BrainCircuit, GitBranch, Sigma, SlidersHorizontal, Braces } from "lucide-react";
 import type { PredictionResponse } from "@shared/routes";
 
 type PredictionDetails = PredictionResponse[number]["details"];
@@ -74,12 +74,18 @@ export function PredictionCard({ numbers, score, reasoning, index, details }: Pr
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-3 gap-2 border-t border-white/5 pt-4">
+          <div className="mt-5 grid grid-cols-2 gap-2 border-t border-white/5 pt-4 sm:grid-cols-4">
             <div className="rounded-lg bg-background/30 p-2">
               <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
                 <GitBranch className="h-3 w-3 text-primary" /> Markov
               </div>
               <p className="truncate font-mono text-xs text-foreground">{details.markovTop.slice(0, 3).join(" · ") || "—"}</p>
+            </div>
+            <div className="rounded-lg bg-background/30 p-2">
+              <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                <Braces className="h-3 w-3 text-accent" /> Mutation
+              </div>
+              <p className="truncate font-mono text-xs text-foreground">{details.mutationTop.slice(0, 3).join(" · ") || "—"}</p>
             </div>
             <div className="rounded-lg bg-background/30 p-2">
               <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">

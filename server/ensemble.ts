@@ -1,4 +1,8 @@
 import type { Draw } from "@shared/schema";
+import {
+  buildDigitMutationFeatureRows,
+  normalizedDigitMutationScores,
+} from "./digit-mutation-features";
 
 const N_MAX = 59;
 const PICKS = 6;
@@ -11,6 +15,7 @@ export const ENSEMBLE_WEIGHTS = {
   rf: 2,
   nn: 1.5,
   frequency: 0.5,
+  digitMutation: 1,
 } as const;
 
 export type KeyLag = {
@@ -31,6 +36,7 @@ export type EnsembleDetails = {
   sumTop: number[];
   rfPrediction: number[];
   nnPrediction: number[];
+  mutationTop: number[];
   rawScore: number;
   filterStatus: "passed" | "fallback";
 };
@@ -354,7 +360,7 @@ function hmmCandidateScores(draws: number[][], binCount = 12, topN = 25) {
   };
 }
 
-function drawFeatures(draw: number[], bonus: number | null): Features {
+function drawFeatures(draw: number[], bonus: number | null, extra: number | null): Features {
   const numbers = [...draw].sort((a, b) => a - b);
   const gaps = numbers.slice(1).map((number, index) => number - numbers[index]);
   const low = numbers.filter((number) => number <= 29).length;
@@ -369,8 +375,28 @@ function drawFeatures(draw: number[], bonus: number | null): Features {
     odd / PICKS,
     low / PICKS,
     (PICKS - low) / PICKS,
-    ...(INCLUDE_BONUS_AS_FEATURE ? [(bonus ?? 0) / N_MAX] : []),
+    ...(INCLUDE_BONUS_AS_FEATURE ? [(bonus ?? 0) / N_MAX, (extra ?? 0) / N_MAX] : []),
   ];
+}
+
+function drawDateFeatures(drawDate: string, previousDrawDate: string | null): Features {
+  const parseUtcDate = (value: string): Date => {
+    const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value);
+    if (!Number.isFinite(date.getTime())) {
+      throw new Error(`Invalid historical draw date: ${value}`);
+    }
+    return date;
+  };
+  const currentDate = parseUtcDate(drawDate);
+  const dayAngle = (2 * Math.PI * currentDate.getUTCDay()) / 7;
+  const previousDate = previousDrawDate ? parseUtcDate(previousDrawDate) : null;
+  const elapsedDays = previousDate
+    ? (currentDate.getTime() - previousDate.getTime()) / 86_400_000
+    : 0;
+  if (elapsedDays < 0) {
+    throw new Error("Historical draws must be ordered chronologically for date features.");
+  }
+  return [Math.sin(dayAngle), Math.cos(dayAngle), elapsedDays / 7];
 }
 
 function standardize(features: Features[]): { scaled: Features[]; means: number[]; deviations: number[] } {
@@ -565,6 +591,8 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
   // The uploaded script analyzes draws from oldest to newest. Storage returns
   // newest first for the table, so reverse only the analysis copy.
   const chronological = [...draws].reverse();
+  const rawChronologicalDraws = chronological.map((draw) => [...draw.winningNumbers]);
+  const mutationFeatureRows = buildDigitMutationFeatureRows(rawChronologicalDraws);
   const numberDraws = chronological.map((draw) => [...draw.winningNumbers].sort((a, b) => a - b));
   const lastDraw = numberDraws[numberDraws.length - 1];
   const lastDrawRecord = chronological[chronological.length - 1];
@@ -579,7 +607,11 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
     for (const number of draw) frequencyScores.set(number, (frequencyScores.get(number) ?? 0) + 1);
   }
 
-  const features = chronological.map((draw) => drawFeatures(draw.winningNumbers, draw.bonus));
+  const features = chronological.map((draw, index) => [
+    ...drawFeatures(draw.winningNumbers, draw.bonus, draw.extra),
+    ...drawDateFeatures(draw.drawDate, index > 0 ? chronological[index - 1].drawDate : null),
+    ...mutationFeatureRows[index].modelFeatures,
+  ]);
   const targets = numberDraws.slice(1);
   const inputFeatures = features.slice(0, -1);
   const lastFeatures = features[features.length - 1];
@@ -591,6 +623,7 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
     neuralPrediction(inputFeatures, targets, lastFeatures, 42),
     seededRandom(43),
   );
+  const digitMutationScores = normalizedDigitMutationScores(mutationFeatureRows[mutationFeatureRows.length - 1]);
   const rfScores = new Map(rfPrediction.map((number) => [number, 1]));
   const nnScores = new Map(nnPrediction.map((number) => [number, 1]));
   const combined = new Map<number, number>();
@@ -600,8 +633,9 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
   addWeightedScores(combined, rfScores, ENSEMBLE_WEIGHTS.rf);
   addWeightedScores(combined, nnScores, ENSEMBLE_WEIGHTS.nn);
   addWeightedScores(combined, frequencyScores, ENSEMBLE_WEIGHTS.frequency);
+  addWeightedScores(combined, digitMutationScores, ENSEMBLE_WEIGHTS.digitMutation);
 
-  const modelName = "Markov + Viterbi HMM + Sum transitions + RF + NN";
+  const modelName = "Markov + Viterbi HMM + Sum transitions + RF + NN + Digit Mutation";
   const predictions: EnsemblePrediction[] = [];
   const seen = new Set<string>();
   for (let variant = 0; variant < 3; variant += 1) {
@@ -625,6 +659,7 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
       score,
       reasoning: [
         `Markov lead: ${topNumbers(markovScores, 3).join(", ") || "n/a"}`,
+        `Digit mutation lead: ${topNumbers(digitMutationScores, 3).join(", ") || "n/a"}`,
         `HMM sum state: ${hmm.nextState}`,
         `RF + NN consensus: ${consensus}/6`,
         ticket.passed ? "7 filters: Passed" : "7 filters: Fallback",
@@ -641,6 +676,7 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
         sumTop: topNumbers(sumScores),
         rfPrediction,
         nnPrediction,
+        mutationTop: topNumbers(digitMutationScores, 12),
         rawScore: Number(ticket.rawScore.toFixed(4)),
         filterStatus: ticket.passed ? "passed" : "fallback",
       },

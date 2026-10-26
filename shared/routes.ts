@@ -320,6 +320,7 @@ export const api = {
             sumTop: z.array(z.number()),
             rfPrediction: z.array(z.number()),
             nnPrediction: z.array(z.number()),
+            mutationTop: z.array(z.number()),
             rawScore: z.number(),
             filterStatus: z.enum(["passed", "fallback"]),
           }),
