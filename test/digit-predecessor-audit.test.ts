@@ -114,6 +114,18 @@ test("is deterministic for identical data and seed; evaluation is chronological"
   assert.equal(first.walkForward.folds, draws.length - 6);
   assert.equal(first.walkForward.regimes.reduce((sum, item) => sum + item.folds, 0), first.walkForward.folds);
   assert.equal(first.protocol.randomSeed, 123);
+  assert.equal(
+    first.walkForward.model.truePositives + first.walkForward.model.falsePositives,
+    first.walkForward.matchedRandomBaseline.truePositives + first.walkForward.matchedRandomBaseline.falsePositives,
+    "the random baseline uses the same candidate-set size in every fold",
+  );
+  for (const regime of first.walkForward.regimes) {
+    assert.equal(
+      regime.model.truePositives + regime.model.falsePositives,
+      regime.matchedRandomBaseline.truePositives + regime.matchedRandomBaseline.falsePositives,
+      `${regime.regime} regime candidate totals must remain matched`,
+    );
+  }
 });
 
 test("reports an explicit no-fold state when history is shorter than warmup", () => {
