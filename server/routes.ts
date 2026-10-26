@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { generateEnsemblePredictions } from "./ensemble";
 import { analyzeDigitMutations } from "./digit-mutation";
+import { analyzeDigitPredecessors } from "./digit-predecessor-audit";
 
 function parseWinningNumbers(s: string): number[] {
   return s.trim().split(/\s+/).map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
@@ -99,6 +100,26 @@ export async function registerRoutes(
       transitionLimit: 8,
       maxFindingsPerTransition: 80,
       maxCounts: 60,
+    });
+    res.json(diagnostics);
+  });
+
+  app.get(api.digitMutations.predecessorAudit.path, async (req, res) => {
+    const parsed = api.digitMutations.predecessorAudit.input!.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: "targetNumber must be 1–59 and chainDepth must be 1–4." });
+    }
+
+    const history = await storage.getDraws(5000);
+    const chronological = [...history].reverse().map((draw) => ({
+      id: draw.id,
+      drawDate: draw.drawDate,
+      winningNumbers: [...draw.winningNumbers],
+    }));
+    const query = parsed.data ?? { targetNumber: 31, chainDepth: 3 };
+    const diagnostics = analyzeDigitPredecessors(chronological, {
+      targetNumber: query.targetNumber,
+      chainDepth: query.chainDepth,
     });
     res.json(diagnostics);
   });

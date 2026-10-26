@@ -5,6 +5,7 @@ import {
   useDraws,
   useDrawStats,
   useDigitMutationDiagnostics,
+  useDigitPredecessorAudit,
   useSyncDraws,
   useGeneratePrediction,
 } from "@/hooks/use-lotto";
@@ -17,6 +18,7 @@ import { StatsChart } from "@/components/StatsChart";
 import { HeatmapGrid } from "@/components/HeatmapGrid";
 import { PredictionCard } from "@/components/PredictionCard";
 import { DigitMutationDiagnostics } from "@/components/DigitMutationDiagnostics";
+import { DigitPredecessorAudit } from "@/components/DigitPredecessorAudit";
 import { Separator } from "@/components/ui/separator";
 
 export default function Home() {
@@ -27,6 +29,12 @@ export default function Home() {
   const { data: draws = [], isLoading: drawsLoading, refetch: refetchDraws } = useDraws();
   const { data: stats, isLoading: statsLoading } = useDrawStats();
   const { data: digitDiagnostics, isLoading: digitDiagnosticsLoading } = useDigitMutationDiagnostics();
+  const [targetNumber, setTargetNumber] = useState(31);
+  const {
+    data: predecessorAudit,
+    isLoading: predecessorAuditLoading,
+    error: predecessorAuditError,
+  } = useDigitPredecessorAudit(targetNumber);
   
   // Mutations
   const { mutate: sync, isPending: isSyncing } = useSyncDraws();
@@ -149,6 +157,14 @@ export default function Home() {
           <DigitMutationDiagnostics
             data={digitDiagnostics}
             isLoading={digitDiagnosticsLoading}
+          />
+
+          <DigitPredecessorAudit
+            targetNumber={targetNumber}
+            onTargetNumberChange={setTargetNumber}
+            data={predecessorAudit}
+            isLoading={predecessorAuditLoading}
+            error={predecessorAuditError instanceof Error ? predecessorAuditError.message : undefined}
           />
 
           <Separator className="bg-border/50" />

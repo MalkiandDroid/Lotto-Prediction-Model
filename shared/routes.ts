@@ -80,6 +80,145 @@ const digitDiagnosticsSchema = z.object({
   counts: z.array(digitCountSchema),
 });
 
+const predecessorFindingSchema = z.object({
+  sourceDrawId: z.number(),
+  sourceDrawDate: z.string(),
+  sourceDrawIndex: z.number(),
+  targetDrawId: z.number(),
+  targetDrawDate: z.string(),
+  targetDrawIndex: z.number(),
+  targetNumber: z.number(),
+  targetNumberIndex: z.number(),
+  sourcePattern: z.string(),
+  targetPattern: z.string(),
+  operator: z.literal("digitwise-no-wrap-window"),
+  outputSubstring: z.string(),
+  temporalDirection: z.string(),
+  mutationDirection: z.string(),
+  temporalDigitDelta: z.array(z.number()),
+  mutationDigitDelta: z.array(z.number()),
+  absoluteResiduals: z.array(z.number()),
+  totalAbsoluteResidual: z.number(),
+  patternKind: z.enum(["whole-number", "cross-number-window"]),
+  sourceStartOffset: z.number(),
+  sourceEndOffset: z.number(),
+  sourceNumberIndices: z.array(z.number()),
+  sourceDigitOffsets: z.array(z.number()),
+  targetNumberIndexForDigits: z.number(),
+  targetDigitOffsets: z.array(z.number()),
+});
+
+const predecessorAuditSchema = z.object({
+  protocol: z.object({
+    version: z.literal("target-predecessor-v1"),
+    label: z.literal("retrospective walk-forward; exploratory, not validated predictions"),
+    representation: z.literal("fixed-width-2-digit per winning number; boundaries retained"),
+    allowedDigitDelta: z.tuple([z.literal(-1), z.literal(0), z.literal(1)]),
+    wraparound: z.literal(false),
+    targetNumber: z.number(),
+    chainDepth: z.number(),
+    randomSeed: z.number(),
+    ruleFreezeNote: z.string(),
+  }),
+  analyzedDrawCount: z.number(),
+  chronologicalRange: z.object({ firstDate: z.string().nullable(), lastDate: z.string().nullable() }),
+  targetOccurrenceCount: z.number(),
+  eligibleOccurrenceCount: z.number(),
+  matchedOccurrenceCount: z.number(),
+  unmatchedOccurrenceCount: z.number(),
+  occurrenceMatchRate: z.number(),
+  patternRecurrence: z.array(z.object({
+    sourcePattern: z.string(),
+    targetPattern: z.string(),
+    mutationDigitDelta: z.array(z.number()),
+    patternKind: z.enum(["whole-number", "cross-number-window"]),
+    occurrences: z.number(),
+    distinctSourceDraws: z.number(),
+  })),
+  recentOccurrences: z.array(z.object({
+    targetDrawId: z.number(),
+    targetDrawDate: z.string(),
+    targetDrawIndex: z.number(),
+    targetNumber: z.number(),
+    targetNumberIndex: z.number(),
+    predecessorDrawId: z.number(),
+    predecessorDrawDate: z.string(),
+    predecessorFixedWidth: z.string(),
+    findings: z.array(predecessorFindingSchema),
+  })),
+  recentChains: z.array(z.object({
+    targetDrawId: z.number(),
+    targetDrawDate: z.string(),
+    targetNumber: z.number(),
+    targetNumberIndex: z.number(),
+    nodes: z.array(z.object({
+      drawId: z.number(),
+      drawDate: z.string(),
+      drawIndex: z.number(),
+      value: z.string(),
+      kind: z.enum(["target-number", "whole-number", "cross-number-window"]),
+      numberIndices: z.array(z.number()),
+      digitOffsets: z.array(z.number()),
+    })),
+    edges: z.array(z.object({
+      sourceDrawId: z.number(),
+      targetDrawId: z.number(),
+      temporalDirection: z.string(),
+      sourcePattern: z.string(),
+      targetPattern: z.string(),
+      operator: z.literal("digitwise-no-wrap-window"),
+      outputSubstring: z.string(),
+      mutationDirection: z.string(),
+      temporalDigitDelta: z.array(z.number()),
+      mutationDigitDelta: z.array(z.number()),
+      absoluteResiduals: z.array(z.number()),
+    })),
+  })),
+  chainSummary: z.object({
+    rootOccurrences: z.number(),
+    returnedChains: z.number(),
+    truncatedRoots: z.number(),
+  }),
+  walkForward: z.object({
+    folds: z.number(),
+    warmupDraws: z.number(),
+    candidateCountPerFoldMean: z.number(),
+    model: z.object({
+      truePositives: z.number(),
+      falsePositives: z.number(),
+      falseNegatives: z.number(),
+      precision: z.number(),
+      recall: z.number(),
+    }),
+    matchedRandomBaseline: z.object({
+      truePositives: z.number(),
+      falsePositives: z.number(),
+      falseNegatives: z.number(),
+      precision: z.number(),
+      recall: z.number(),
+    }),
+    regimes: z.array(z.object({
+      regime: z.enum(["low", "middle", "high"]),
+      folds: z.number(),
+      model: z.object({
+        truePositives: z.number(),
+        falsePositives: z.number(),
+        falseNegatives: z.number(),
+        precision: z.number(),
+        recall: z.number(),
+      }),
+      matchedRandomBaseline: z.object({
+        truePositives: z.number(),
+        falsePositives: z.number(),
+        falseNegatives: z.number(),
+        precision: z.number(),
+        recall: z.number(),
+      }),
+    })),
+  }),
+  interpretationWarnings: z.array(z.string()),
+});
+
 // ============================================
 // SHARED ERROR SCHEMAS
 // ============================================
@@ -143,7 +282,18 @@ export const api = {
       responses: {
         200: digitDiagnosticsSchema,
       },
-    }
+    },
+    predecessorAudit: {
+      method: "GET" as const,
+      path: "/api/digit-mutations/predecessor-audit" as const,
+      input: z.object({
+        targetNumber: z.coerce.number().int().min(1).max(59).default(31),
+        chainDepth: z.coerce.number().int().min(1).max(4).default(3),
+      }).optional(),
+      responses: {
+        200: predecessorAuditSchema,
+      },
+    },
   },
   predictions: {
     generate: {
@@ -206,4 +356,5 @@ export function buildUrl(path: string, params?: Record<string, string | number>)
 // ============================================
 export type DrawResponse = z.infer<typeof api.draws.list.responses[200]>;
 export type DigitMutationResponse = z.infer<typeof api.digitMutations.get.responses[200]>;
+export type DigitPredecessorAuditResponse = z.infer<typeof api.digitMutations.predecessorAudit.responses[200]>;
 export type PredictionResponse = z.infer<typeof api.predictions.generate.responses[200]>;

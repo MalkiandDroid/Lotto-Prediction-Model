@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl } from "@shared/routes";
-import type { DrawResponse, PredictionResponse } from "@shared/routes";
+import type { DigitPredecessorAuditResponse, DrawResponse, PredictionResponse } from "@shared/routes";
 
 // ============================================
 // DATA HOOKS
@@ -40,6 +40,20 @@ export function useDigitMutationDiagnostics() {
   });
 }
 
+export function useDigitPredecessorAudit(targetNumber: number) {
+  return useQuery<DigitPredecessorAuditResponse>({
+    queryKey: [api.digitMutations.predecessorAudit.path, targetNumber],
+    queryFn: async () => {
+      const params = new URLSearchParams({ targetNumber: String(targetNumber), chainDepth: "3" });
+      const res = await fetch(`${api.digitMutations.predecessorAudit.path}?${params}`, {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to fetch predecessor audit");
+      return api.digitMutations.predecessorAudit.responses[200].parse(await res.json());
+    },
+  });
+}
+
 export function usePredictions() {
   return useQuery({
     queryKey: [api.predictions.list.path],
@@ -69,6 +83,7 @@ export function useSyncDraws() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.draws.list.path] });
       queryClient.invalidateQueries({ queryKey: [api.draws.stats.path] });
+      queryClient.invalidateQueries({ queryKey: [api.digitMutations.predecessorAudit.path] });
     },
   });
 }
