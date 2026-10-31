@@ -479,6 +479,23 @@ function drawFeatures(draw: number[], bonus: number | null, extra: number | null
   ];
 }
 
+function eventDistribution(events: number[]): number[] {
+  const validEvents = events.filter((number) =>
+    Number.isInteger(number) && number >= 1 && number <= N_MAX,
+  );
+  const distribution = Array(N_MAX).fill(0) as number[];
+  if (!validEvents.length) return distribution.map(() => 1 / N_MAX);
+  for (const number of validEvents) distribution[number - 1] += 1 / validEvents.length;
+  return distribution;
+}
+
+function probabilityScores(probabilities: number[]): ScoreMap {
+  return normalizeScoreMap(
+    new Map(probabilities.map((probability, index) => [index + 1, Math.max(0, probability)])),
+    PICKS,
+  );
+}
+
 function drawDateFeatures(drawDate: string, previousDrawDate: string | null): Features {
   const parseUtcDate = (value: string): Date => {
     const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value);
