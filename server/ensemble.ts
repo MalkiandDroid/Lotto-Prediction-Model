@@ -24,14 +24,29 @@ export type KeyLag = {
   correlation: number;
 };
 
+export type TicketModelKey =
+  | "markov"
+  | "hmm"
+  | "sum"
+  | "rf"
+  | "nn"
+  | "frequency"
+  | "digit-mutation"
+  | "ensemble";
+
 export type EnsembleDetails = {
   modelName: string;
+  modelKey: TicketModelKey;
+  ticketKind: "model" | "ensemble";
   lastDraw: number[];
+  lastBonus: number | null;
   lastDrawDate: string;
   lastSum: number;
+  lastTotalEventSum: number;
   nextHMMState: number;
   keyLags: KeyLag[];
   markovTop: number[];
+  bonusTransitionTop: number[];
   hmmTop: number[];
   sumTop: number[];
   rfPrediction: number[];
@@ -42,6 +57,9 @@ export type EnsembleDetails = {
 };
 
 export type EnsemblePrediction = {
+  ticketKind: "model" | "ensemble";
+  modelKey: TicketModelKey;
+  modelLabel: string;
   numbers: number[];
   score: number;
   reasoning: string[];
@@ -53,6 +71,7 @@ export type EnsembleForecast = {
   markovProbabilityByNumber: number[];
   hmmNextState: number;
   hmmSumBinEdges: number[];
+  lastEventSum: number;
   rfContinuousPrediction: number[];
   nnContinuousPrediction: number[];
   rfPrediction: number[];
@@ -61,6 +80,49 @@ export type EnsembleForecast = {
 
 type ScoreMap = Map<number, number>;
 type Features = number[];
+
+export type ObservedDrawTransition = {
+  sourceDrawIndex: number;
+  targetDrawIndex: number;
+  fromNumber: number;
+  toNumber: number;
+  fromRole: "winning" | "bonus";
+  toRole: "winning" | "bonus";
+};
+
+type DrawRole = ObservedDrawTransition["fromRole"];
+
+/**
+ * Build only adjacent-draw, role-labelled transitions. Winning numbers are
+ * treated as unordered sets; their source-array or sorted order is not draw
+ * chronology. Bonus is a distinct post-winning role.
+ */
+export function buildObservedDrawTransitions(draws: Draw[]): ObservedDrawTransition[] {
+  const transitions: ObservedDrawTransition[] = [];
+  const isValid = (number: number | null): number is number =>
+    number !== null && Number.isInteger(number) && number >= 1 && number <= N_MAX;
+
+  for (let targetDrawIndex = 1; targetDrawIndex < draws.length; targetDrawIndex += 1) {
+    const sourceDrawIndex = targetDrawIndex - 1;
+    const source = draws[sourceDrawIndex];
+    const target = draws[targetDrawIndex];
+    const sourceWinners = [...new Set(source.winningNumbers)];
+    const targetWinners = [...new Set(target.winningNumbers)];
+    const add = (fromNumber: number, toNumber: number, fromRole: DrawRole, toRole: DrawRole) => {
+      transitions.push({ sourceDrawIndex, targetDrawIndex, fromNumber, toNumber, fromRole, toRole });
+    };
+
+    for (const fromNumber of sourceWinners) {
+      for (const toNumber of targetWinners) add(fromNumber, toNumber, "winning", "winning");
+      if (isValid(target.bonus)) add(fromNumber, target.bonus, "winning", "bonus");
+    }
+    if (isValid(source.bonus)) {
+      for (const toNumber of targetWinners) add(source.bonus, toNumber, "bonus", "winning");
+      if (isValid(target.bonus)) add(source.bonus, target.bonus, "bonus", "bonus");
+    }
+  }
+  return transitions;
+}
 
 function mean(values: number[]): number {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
@@ -142,29 +204,6 @@ function passesUserFilters(numbers: number[]): boolean {
   return true;
 }
 
-function calculateTransitions(draws: number[][]): Map<number, ScoreMap> {
-  const counts = new Map<number, Map<number, number>>();
-  const stream = draws.flat();
-
-  for (let index = 0; index < stream.length - 1; index += 1) {
-    const from = stream[index];
-    const to = stream[index + 1];
-    const row = counts.get(from) ?? new Map<number, number>();
-    row.set(to, (row.get(to) ?? 0) + 1);
-    counts.set(from, row);
-  }
-
-  const probabilities = new Map<number, ScoreMap>();
-  for (const [from, row] of counts) {
-    const total = [...row.values()].reduce((sum, value) => sum + value, 0);
-    probabilities.set(
-      from,
-      new Map([...row.entries()].map(([to, count]) => [to, count / total])),
-    );
-  }
-  return probabilities;
-}
-
 function markovCandidateScores(transitions: Map<number, ScoreMap>, lastDraw: number[]): ScoreMap {
   const scores = new Map<number, number>();
   for (const from of lastDraw) {
@@ -173,6 +212,51 @@ function markovCandidateScores(transitions: Map<number, ScoreMap>, lastDraw: num
     }
   }
   return scores;
+}
+
+function roleTransitions(
+  edges: ObservedDrawTransition[],
+  fromRole: DrawRole,
+  toRole: DrawRole,
+): Map<number, ScoreMap> {
+  const counts = new Map<number, Map<number, number>>();
+  for (const edge of edges) {
+    if (edge.fromRole !== fromRole || edge.toRole !== toRole) continue;
+    const row = counts.get(edge.fromNumber) ?? new Map<number, number>();
+    row.set(edge.toNumber, (row.get(edge.toNumber) ?? 0) + 1);
+    counts.set(edge.fromNumber, row);
+  }
+
+  return new Map([...counts.entries()].map(([from, row]) => {
+    const total = [...row.values()].reduce((sum, count) => sum + count, 0);
+    return [from, new Map([...row.entries()].map(([to, count]) => [to, count / total]))];
+  }));
+}
+
+function normalizeScoreMap(scores: ScoreMap, totalMass: number): ScoreMap {
+  const positiveTotal = [...scores.values()].reduce((sum, score) => sum + Math.max(0, score), 0);
+  if (!positiveTotal) return new Map();
+  return new Map([...scores.entries()].flatMap(([number, score]) =>
+    score > 0 ? [[number, (score / positiveTotal) * totalMass] as [number, number]] : [],
+  ));
+}
+
+function averageScoreMaps(scoreMaps: ScoreMap[], totalMass: number): ScoreMap {
+  const normalized = scoreMaps.map((scores) => normalizeScoreMap(scores, totalMass)).filter((scores) => scores.size);
+  if (!normalized.length) return new Map();
+  const combined = new Map<number, number>();
+  for (const scores of normalized) {
+    for (const [number, score] of scores) {
+      combined.set(number, (combined.get(number) ?? 0) + score / normalized.length);
+    }
+  }
+  return combined;
+}
+
+function addScoreMaps(target: ScoreMap, source: ScoreMap): void {
+  for (const [number, score] of source) {
+    target.set(number, (target.get(number) ?? 0) + score);
+  }
 }
 
 function computeSums(draws: number[][]): number[] {
@@ -213,8 +297,11 @@ function discoverKeyLags(sums: number[], maxLag = 30, topK = 5): KeyLag[] {
     .slice(0, topK);
 }
 
-function sumTransitionCandidates(draws: number[][], topN = 25): ScoreMap {
-  const sums = computeSums(draws);
+function sumTransitionCandidates(
+  draws: number[][],
+  sums = computeSums(draws),
+  topN = 25,
+): ScoreMap {
   if (sums.length < 2) return new Map();
 
   const deltaCounts = new Map<number, number>();
@@ -569,6 +656,7 @@ function proposeTicket(
   scores: ScoreMap,
   seed: number,
   attempts = 1400,
+  excludedSignatures: Set<string> = new Set(),
 ): { numbers: number[]; rawScore: number; passed: boolean } {
   const random = seededRandom(seed);
   const ranked = topNumbers(scores, 30);
@@ -588,6 +676,7 @@ function proposeTicket(
       candidate.add(candidatePool[index]);
     }
     const numbers = [...candidate].sort((a, b) => a - b);
+    if (excludedSignatures.has(numbers.join("-"))) continue;
     if (!passesUserFilters(numbers)) continue;
     const score = numbers.reduce((total, number) => total + (scores.get(number) ?? 0), 0);
     if (score > bestScore) {
@@ -598,12 +687,22 @@ function proposeTicket(
 
   if (best) return { numbers: best, rawScore: bestScore, passed: true };
 
-  const fallback = [...scores.entries()]
+  let fallback = [...scores.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, PICKS)
     .map(([number]) => number);
+  if (fallback.length < PICKS) {
+    fallback = sanitizePrediction(fallback, random);
+  } else {
+    fallback.sort((a, b) => a - b);
+  }
+  for (let attempt = 0; excludedSignatures.has(fallback.join("-")) && attempt < 1000; attempt += 1) {
+    const candidate = new Set<number>();
+    while (candidate.size < PICKS) candidate.add(Math.floor(random() * N_MAX) + 1);
+    fallback = [...candidate].sort((a, b) => a - b);
+  }
   return {
-    numbers: sanitizePrediction(fallback, random),
+    numbers: fallback,
     rawScore: fallback.reduce((total, number) => total + (scores.get(number) ?? 0), 0),
     passed: false,
   };
@@ -630,23 +729,67 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     throw new Error("Not enough data to generate predictions. Please Sync first.");
   }
 
-  // The uploaded script analyzes draws from oldest to newest. Storage returns
-  // newest first for the table, so reverse only the analysis copy.
+  // Storage returns newest first. Reverse only the analysis copy; the six
+  // winning values remain an unordered set for event/Markov modeling.
   const chronological = [...draws].reverse();
-  const rawChronologicalDraws = chronological.map((draw) => [...draw.winningNumbers]);
-  const mutationFeatureRows = buildDigitMutationFeatureRows(rawChronologicalDraws);
+  const mutationFeatureRows = buildDigitMutationFeatureRows(
+    chronological.map((draw) => ({
+      winningNumbers: [...draw.winningNumbers],
+      bonus: draw.bonus,
+    })),
+  );
   const numberDraws = chronological.map((draw) => [...draw.winningNumbers].sort((a, b) => a - b));
+  const bonusDraws = chronological.map((draw) =>
+    draw.bonus !== null && draw.bonus >= 1 && draw.bonus <= N_MAX ? [draw.bonus] : [],
+  );
+  // Appending the bonus here creates a seven-outcome draw-level aggregate only.
+  // These arrays are never flattened to infer within-draw chronology.
+  const eventDraws = numberDraws.map((winningNumbers, index) =>
+    bonusDraws[index].length ? [...winningNumbers, bonusDraws[index][0]] : [...winningNumbers],
+  );
+  const eventSums = computeSums(eventDraws);
   const lastDraw = numberDraws[numberDraws.length - 1];
   const lastDrawRecord = chronological[chronological.length - 1];
-  const transitions = calculateTransitions(numberDraws);
-  const markovScores = markovCandidateScores(transitions, lastDraw);
+  const lastBonus = bonusDraws[bonusDraws.length - 1][0] ?? null;
+  const latestTransitions = buildObservedDrawTransitions(chronological);
+  const winnerToWinner = roleTransitions(latestTransitions, "winning", "winning");
+  const winnerToBonus = roleTransitions(latestTransitions, "winning", "bonus");
+  const bonusToWinner = roleTransitions(latestTransitions, "bonus", "winning");
+  const bonusToBonus = roleTransitions(latestTransitions, "bonus", "bonus");
+
+  // Each channel summarizes an adjacent-draw role relationship. Winner states
+  // are unordered; bonus transitions are kept in a separate role-specific
+  // sequence and are not mixed with arbitrary winning-number positions.
+  const markovWinningScores = averageScoreMaps([
+    markovCandidateScores(winnerToWinner, lastDraw),
+    ...(lastBonus === null ? [] : [markovCandidateScores(bonusToWinner, [lastBonus])]),
+  ], PICKS);
+  const markovBonusScores = averageScoreMaps([
+    markovCandidateScores(winnerToBonus, lastDraw),
+    ...(lastBonus === null ? [] : [markovCandidateScores(bonusToBonus, [lastBonus])]),
+  ], 1);
+  const markovScores = new Map(markovWinningScores);
+  addScoreMaps(markovScores, markovBonusScores);
+
   const sums = computeSums(numberDraws);
-  const keyLags = discoverKeyLags(sums);
-  const sumScores = sumTransitionCandidates(numberDraws);
-  const hmm = hmmCandidateScores(numberDraws);
+  const keyLags = discoverKeyLags(eventSums);
+  const sumScores = normalizeScoreMap(
+    sumTransitionCandidates(numberDraws, eventSums),
+    PICKS,
+  );
+  addScoreMaps(
+    sumScores,
+    normalizeScoreMap(sumTransitionCandidates(bonusDraws, eventSums), 1),
+  );
+  const hmm = hmmCandidateScores(eventDraws);
   const frequencyScores = new Map<number, number>();
   for (const draw of numberDraws) {
     for (const number of draw) frequencyScores.set(number, (frequencyScores.get(number) ?? 0) + 1);
+  }
+  for (const bonusValues of bonusDraws) {
+    for (const number of bonusValues) {
+      frequencyScores.set(number, (frequencyScores.get(number) ?? 0) + 1);
+    }
   }
 
   const features = chronological.map((draw, index) => [
@@ -667,9 +810,23 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     nnContinuousPrediction,
     seededRandom(43),
   );
-  const digitMutationScores = normalizedDigitMutationScores(mutationFeatureRows[mutationFeatureRows.length - 1]);
   const rfScores = new Map(rfPrediction.map((number) => [number, 1]));
   const nnScores = new Map(nnPrediction.map((number) => [number, 1]));
+  const digitMutationScores = normalizedDigitMutationScores(mutationFeatureRows[mutationFeatureRows.length - 1]);
+  const componentModels: Array<{
+    modelKey: Exclude<TicketModelKey, "ensemble">;
+    modelLabel: string;
+    scores: ScoreMap;
+  }> = [
+    { modelKey: "markov", modelLabel: "Markov", scores: markovScores },
+    { modelKey: "hmm", modelLabel: "HMM", scores: hmm.scores },
+    { modelKey: "sum", modelLabel: "Sum transitions", scores: sumScores },
+    { modelKey: "rf", modelLabel: "RF-style regressor", scores: rfScores },
+    { modelKey: "nn", modelLabel: "Neural network", scores: nnScores },
+    { modelKey: "frequency", modelLabel: "Frequency", scores: frequencyScores },
+    { modelKey: "digit-mutation", modelLabel: "Digit mutation", scores: digitMutationScores },
+  ];
+
   const combined = new Map<number, number>();
   addWeightedScores(combined, markovScores, ENSEMBLE_WEIGHTS.markov);
   addWeightedScores(combined, hmm.scores, ENSEMBLE_WEIGHTS.hmm);
@@ -679,26 +836,67 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
   addWeightedScores(combined, frequencyScores, ENSEMBLE_WEIGHTS.frequency);
   addWeightedScores(combined, digitMutationScores, ENSEMBLE_WEIGHTS.digitMutation);
 
-  const modelName = "Markov + Viterbi HMM + Sum transitions + RF + NN + Digit Mutation";
-  const predictions: EnsemblePrediction[] = [];
-  const seen = new Set<string>();
+  const overallModelName = "Bonus-aware Markov + Viterbi HMM + Sum + RF + NN + Frequency + Digit Mutation";
+  const consensus = rfPrediction.filter((number) => nnPrediction.includes(number)).length;
+  const latestTotalEventSum = eventSums[eventSums.length - 1];
+  const commonDetails = {
+    lastDraw,
+    lastBonus,
+    lastDrawDate: String(lastDrawRecord.drawDate),
+    lastSum: sums[sums.length - 1],
+    lastTotalEventSum: latestTotalEventSum,
+    nextHMMState: hmm.nextState,
+    keyLags,
+    markovTop: topNumbers(markovScores),
+    bonusTransitionTop: topNumbers(markovBonusScores),
+    hmmTop: topNumbers(hmm.scores),
+    sumTop: topNumbers(sumScores),
+    rfPrediction,
+    nnPrediction,
+    mutationTop: topNumbers(digitMutationScores, 12),
+  };
+  const predictions: EnsemblePrediction[] = componentModels.map((model, modelIndex) => {
+    const ticket = proposeTicket(model.scores, 42 + (modelIndex + 1) * 104729);
+    return {
+      ticketKind: "model",
+      modelKey: model.modelKey,
+      modelLabel: model.modelLabel,
+      numbers: ticket.numbers,
+      score: formatScore(ticket.rawScore, model.scores),
+      reasoning: [
+        `Model-only ticket: ${model.modelLabel}`,
+        `Bonus-aware data: ${lastBonus === null ? "bonus history has gaps" : `latest bonus ${lastBonus}; separate role history used`}`,
+        "Six winners treated as an unordered set",
+        ticket.passed ? "7 filters: Passed" : "7 filters: Fallback",
+      ],
+      details: {
+        modelName: model.modelLabel,
+        modelKey: model.modelKey,
+        ticketKind: "model",
+        ...commonDetails,
+        rawScore: Number(ticket.rawScore.toFixed(4)),
+        filterStatus: ticket.passed ? "passed" : "fallback",
+      },
+    };
+  });
+
+  const ensembleSignatures = new Set<string>();
   for (let variant = 0; variant < 3; variant += 1) {
     const variantScores = new Map(combined);
-    // Keep the three cards useful as a small candidate slate instead of
-    // repeating the same optimum three times.
-    for (const previous of predictions) {
-      for (const number of previous.numbers) {
+    // Keep the three ensemble cards distinct, without changing any model ticket.
+    for (const signature of ensembleSignatures) {
+      for (const number of signature.split("-").map(Number)) {
         variantScores.set(number, (variantScores.get(number) ?? 0) * 0.52);
       }
     }
-    const ticket = proposeTicket(variantScores, 42 + variant * 7919);
+    const ticket = proposeTicket(variantScores, 42 + variant * 7919, 1400, ensembleSignatures);
     const signature = ticket.numbers.join("-");
-    if (seen.has(signature)) continue;
-    seen.add(signature);
-    const overlap = (a: number[], b: number[]) => a.filter((number) => b.includes(number)).length;
-    const consensus = overlap(rfPrediction, nnPrediction);
+    ensembleSignatures.add(signature);
     const score = formatScore(ticket.rawScore, variantScores);
     predictions.push({
+      ticketKind: "ensemble",
+      modelKey: "ensemble",
+      modelLabel: `Ensemble #${variant + 1}`,
       numbers: ticket.numbers,
       score,
       reasoning: [
@@ -706,21 +904,14 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
         `Digit mutation lead: ${topNumbers(digitMutationScores, 3).join(", ") || "n/a"}`,
         `HMM sum state: ${hmm.nextState}`,
         `RF + NN shared picks: ${consensus}/6`,
+        `Bonus stream: ${topNumbers(markovBonusScores, 3).join(", ") || "no bonus transitions yet"}`,
         ticket.passed ? "7 filters: Passed" : "7 filters: Fallback",
       ],
       details: {
-        modelName,
-        lastDraw,
-        lastDrawDate: String(lastDrawRecord.drawDate),
-        lastSum: sums[sums.length - 1],
-        nextHMMState: hmm.nextState,
-        keyLags,
-        markovTop: topNumbers(markovScores),
-        hmmTop: topNumbers(hmm.scores),
-        sumTop: topNumbers(sumScores),
-        rfPrediction,
-        nnPrediction,
-        mutationTop: topNumbers(digitMutationScores, 12),
+        modelName: overallModelName,
+        modelKey: "ensemble",
+        ticketKind: "ensemble",
+        ...commonDetails,
         rawScore: Number(ticket.rawScore.toFixed(4)),
         filterStatus: ticket.passed ? "passed" : "fallback",
       },
@@ -732,6 +923,7 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     markovProbabilityByNumber: probabilityVector(markovScores),
     hmmNextState: hmm.nextState,
     hmmSumBinEdges: hmm.sumBinEdges,
+    lastEventSum: latestTotalEventSum,
     rfContinuousPrediction,
     nnContinuousPrediction,
     rfPrediction,
