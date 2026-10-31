@@ -98,8 +98,37 @@ test("walk-forward metrics train only through each cutoff and score the next rea
   assert.equal(result.folds[0].tickets.length, 10);
   assert.equal(result.folds[0].tickets.filter((ticket) => ticket.ticketKind === "model").length, 7);
   assert.equal(result.folds[0].tickets.filter((ticket) => ticket.ticketKind === "ensemble").length, 3);
+  assert.equal(result.summary.ticketHitComparisons.length, 8);
+  assert.deepEqual(
+    result.summary.ticketHitComparisons.map(({ modelKey }) => modelKey),
+    ["markov", "hmm", "sum", "rf", "nn", "frequency", "digit-mutation", "random-baseline"],
+  );
+  assert.equal(result.summary.ticketHitComparisons.at(-1)?.foldCount, 3);
+  for (const fold of result.folds) {
+    assert.equal(fold.randomBaseline.numbers.length, 6);
+    assert.equal(new Set(fold.randomBaseline.numbers).size, 6);
+    assert.ok(fold.randomBaseline.numbers.every((number) => number >= 1 && number <= 59));
+    assert.equal(fold.randomBaseline.filterStatus, "passed");
+    assert.equal(
+      fold.randomBaseline.realizedHits,
+      fold.randomBaseline.numbers.filter((number) =>
+        fold.actualNumbers.includes(number) || number === fold.actualBonus,
+      ).length,
+    );
+  }
   assert.equal(result.summary.hitDistribution.reduce((sum, entry) => sum + entry.foldCount, 0), 3);
   assert.doesNotThrow(() => api.walkForwardEvaluation.run.responses[200].parse(result));
+});
+
+test("random baseline tickets and per-model hit summaries are reproducible", () => {
+  const chronological = generatedDraws(16);
+  const first = evaluateEnsembleWalkForward(chronological, { folds: 4, warmupDraws: 10 });
+  const repeat = evaluateEnsembleWalkForward(chronological, { folds: 4, warmupDraws: 10 });
+  assert.deepEqual(
+    first.folds.map((fold) => fold.randomBaseline),
+    repeat.folds.map((fold) => fold.randomBaseline),
+  );
+  assert.deepEqual(first.summary.ticketHitComparisons, repeat.summary.ticketHitComparisons);
 });
 
 test("future draws cannot alter forecasts for already evaluated cutoffs", () => {

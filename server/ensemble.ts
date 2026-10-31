@@ -711,6 +711,24 @@ function proposeTicket(
   };
 }
 
+/**
+ * Evaluation-only uniform random ticket using the same six-pick filters.
+ * Rejection sampling keeps every accepted ticket uniformly distributed over
+ * valid six-number sets rather than favoring a model's score ranking.
+ */
+export function generateFilteredRandomTicket(seed: number): number[] {
+  const random = seededRandom(seed);
+  for (let attempt = 0; attempt < 100_000; attempt += 1) {
+    const candidate = new Set<number>();
+    while (candidate.size < PICKS) {
+      candidate.add(Math.floor(random() * N_MAX) + 1);
+    }
+    const numbers = [...candidate].sort((a, b) => a - b);
+    if (passesUserFilters(numbers)) return numbers;
+  }
+  throw new Error("Unable to sample a random ticket that passes the existing filters.");
+}
+
 function formatScore(rawScore: number, scores: ScoreMap): number {
   const topSix = [...scores.values()].sort((a, b) => b - a).slice(0, PICKS);
   const ceiling = topSix.reduce((sum, value) => sum + value, 0) || 1;
