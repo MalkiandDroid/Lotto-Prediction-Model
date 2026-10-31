@@ -207,8 +207,9 @@ export default function Home() {
                   ) : (
                     <div className="space-y-4">
                       <p className="text-sm text-muted-foreground">
-                        Seven independent model tickets and three ensemble tickets. Each has six picks; all six winners
-                        and the bonus are treated as equal draw events, and a bonus match counts as one hit.
+                        Seven independent model tickets and three ensemble tickets. Every ticket has six picks total.
+                        Training includes the six unordered winners and the known seventh (bonus) event; the bonus is
+                        not an extra pick, and a match counts as one of at most six hits.
                       </p>
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                         {predictions?.map((pred, idx) => (
@@ -242,8 +243,8 @@ export default function Home() {
                       <div>
                         <h4 className="font-bold text-white mb-2">Markov transitions</h4>
                         <p className="text-sm text-muted-foreground">
-                          Uses adjacent draw-to-draw transitions only. The six winning values are unordered;
-                          the bonus is a peer event, and transitions never depend on sorted within-draw positions.
+                          Uses adjacent draw-to-draw transitions only. The six winning values are unordered, and the
+                          bonus is retained as the known seventh event. Transitions never depend on sorted winner positions.
                         </p>
                       </div>
                       
@@ -259,8 +260,8 @@ export default function Home() {
                         <h4 className="font-bold text-white mb-2">RF + NN features</h4>
                         <p className="text-sm text-muted-foreground">
                           RF-style and neural models estimate event probabilities over 1–59 from prior draws.
-                          Their targets include all six winners and the bonus as equal draw events; sorted numbers
-                          are only a set representation, not an event sequence.
+                          Their targets include the six unordered winning values and the bonus in its known seventh
+                          event role. The models still return six picks, with no separate bonus pick.
                         </p>
                       </div>
 

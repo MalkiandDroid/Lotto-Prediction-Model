@@ -1,2 +1,2 @@
 - [Leakage-safe mutation signals](mutation-feature-cutoffs.md) — recompute audit-derived model inputs at each historical cutoff; never train from full-history summaries.
-- [Draw event ordering](draw-event-ordering.md) — winning numbers are an unordered set; bonus is an equal peer event, while ascending order is presentation only.
+- [Draw event ordering](draw-event-ordering.md) — six winners are unordered; bonus is the known seventh event, never a separate ticket pick.

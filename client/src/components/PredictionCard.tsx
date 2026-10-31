@@ -111,8 +111,8 @@ export function PredictionCard({ numbers, score, modelLabel, ticketKind, reasoni
             </div>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            Six picks are displayed low-to-high only. All six winners and the bonus are treated as draw events;
-            matching the bonus earns the same one-hit credit.
+            Six picks are displayed low-to-high only. The bonus is the known seventh event, not a separate pick;
+            matching it earns one of at most six hits.
           </p>
         </CardContent>
       </Card>
