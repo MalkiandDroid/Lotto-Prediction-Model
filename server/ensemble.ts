@@ -72,8 +72,8 @@ export type EnsembleForecast = {
   hmmNextState: number;
   hmmSumBinEdges: number[];
   lastEventSum: number;
-  rfContinuousPrediction: number[];
-  nnContinuousPrediction: number[];
+  rfEventProbabilities: number[];
+  nnEventProbabilities: number[];
   rfPrediction: number[];
   nnPrediction: number[];
 };
@@ -204,9 +204,9 @@ function passesUserFilters(numbers: number[]): boolean {
   return true;
 }
 
-function markovCandidateScores(transitions: Map<number, ScoreMap>, lastDraw: number[]): ScoreMap {
+function markovCandidateScores(transitions: Map<number, ScoreMap>, lastEvents: number[]): ScoreMap {
   const scores = new Map<number, number>();
-  for (const from of lastDraw) {
+  for (const from of lastEvents) {
     for (const [to, probability] of transitions.get(from) ?? []) {
       scores.set(to, (scores.get(to) ?? 0) + probability);
     }
@@ -216,12 +216,13 @@ function markovCandidateScores(transitions: Map<number, ScoreMap>, lastDraw: num
 
 function roleTransitions(
   edges: ObservedDrawTransition[],
-  fromRole: DrawRole,
-  toRole: DrawRole,
+  fromRole?: DrawRole,
+  toRole?: DrawRole,
 ): Map<number, ScoreMap> {
   const counts = new Map<number, Map<number, number>>();
   for (const edge of edges) {
-    if (edge.fromRole !== fromRole || edge.toRole !== toRole) continue;
+    if (fromRole && edge.fromRole !== fromRole) continue;
+    if (toRole && edge.toRole !== toRole) continue;
     const row = counts.get(edge.fromNumber) ?? new Map<number, number>();
     row.set(edge.toNumber, (row.get(edge.toNumber) ?? 0) + 1);
     counts.set(edge.fromNumber, row);
@@ -530,25 +531,26 @@ function forestPrediction(features: Features[], targets: number[][], last: Featu
     .sort((a, b) => a.distance - b.distance)
     .slice(0, Math.min(48, scaled.length));
 
-  return Array.from({ length: PICKS }, (_, column) => {
-    const totalWeight = neighbors.reduce((sum, neighbor) => sum + 1 / (1 + neighbor.distance), 0);
-    return neighbors.reduce(
-      (sum, neighbor) => sum + targets[neighbor.index][column] / (1 + neighbor.distance),
+  const totalWeight = neighbors.reduce((sum, neighbor) => sum + 1 / (1 + neighbor.distance), 0);
+  return Array.from({ length: N_MAX }, (_, numberIndex) =>
+    neighbors.reduce(
+      (sum, neighbor) => sum + targets[neighbor.index][numberIndex] / (1 + neighbor.distance),
       0,
-    ) / totalWeight;
-  });
+    ) / totalWeight,
+  );
 }
 
 /**
- * A compact two-layer ReLU regressor mirrors the uploaded NN's role while
- * keeping prediction generation fast and deterministic in TypeScript.
+ * A compact 59-class event-distribution network. Outputs are number likelihoods,
+ * not six chronological positions; the seven draw outcomes are an unordered set.
  */
 function neuralPrediction(features: Features[], targets: number[][], last: Features, seed: number): number[] {
   const { scaled, means, deviations } = standardize(features);
   const scaledLast = last.map((value, index) => (value - means[index]) / deviations[index]);
   const inputSize = scaled[0]?.length ?? 0;
-  const hiddenSize = 20;
+  const hiddenSize = 12;
   const outputSize = PICKS;
+  const classCount = N_MAX;
   const random = seededRandom(seed);
   const weights = Array.from({ length: inputSize }, () =>
     Array.from({ length: hiddenSize }, () =>
@@ -557,14 +559,12 @@ function neuralPrediction(features: Features[], targets: number[][], last: Featu
   );
   const hiddenBias = Array(hiddenSize).fill(0) as number[];
   const outputWeights = Array.from({ length: hiddenSize }, () =>
-    Array.from({ length: outputSize }, () =>
+    Array.from({ length: classCount }, () =>
       (random() - 0.5) * 2 * Math.sqrt(1 / hiddenSize),
     ),
   );
-  const outputBias = Array(outputSize).fill(0.5) as number[];
-  const normalizedTargets = targets.map((target) =>
-    target.map((value) => (value - 1) / (N_MAX - 1)),
-  );
+  const outputBias = Array(classCount).fill(0) as number[];
+  const normalizedTargets = targets;
   const learningRate = 0.001;
   const weightDecay = 0.00002;
 
@@ -576,20 +576,24 @@ function neuralPrediction(features: Features[], targets: number[][], last: Featu
       ),
     );
     const hidden = preActivation.map((value) => Math.max(0, value));
-    const output = outputBias.map((bias, outputIndex) =>
+    const logits = outputBias.map((bias, outputIndex) =>
       bias + hidden.reduce(
         (sum, value, hiddenIndex) => sum + value * outputWeights[hiddenIndex][outputIndex],
         0,
       ),
     );
+    const maxLogit = Math.max(...logits);
+    const exponentials = logits.map((value) => Math.exp(clamp(value - maxLogit, -40, 0)));
+    const total = exponentials.reduce((sum, value) => sum + value, 0) || 1;
+    const output = exponentials.map((value) => value / total);
     return { preActivation, hidden, output };
   };
 
-  for (let epoch = 0; epoch < 32; epoch += 1) {
+  for (let epoch = 0; epoch < 8; epoch += 1) {
     for (let rowIndex = 0; rowIndex < scaled.length; rowIndex += 1) {
       const { preActivation, hidden, output } = forward(scaled[rowIndex]);
       const outputGradient = output.map((value, column) =>
-        clamp((2 * (value - normalizedTargets[rowIndex][column])) / outputSize, -1, 1),
+        clamp(value - normalizedTargets[rowIndex][column], -1, 1),
       );
       const hiddenGradient = hidden.map((value, hiddenIndex) => {
         if (preActivation[hiddenIndex] <= 0) return 0;
@@ -601,7 +605,7 @@ function neuralPrediction(features: Features[], targets: number[][], last: Featu
         return clamp(gradient, -1, 1);
       });
 
-      for (let column = 0; column < outputSize; column += 1) {
+      for (let column = 0; column < classCount; column += 1) {
         outputBias[column] -= learningRate * outputGradient[column];
         for (let hiddenIndex = 0; hiddenIndex < hiddenSize; hiddenIndex += 1) {
           outputWeights[hiddenIndex][column] -= learningRate * (
@@ -623,11 +627,7 @@ function neuralPrediction(features: Features[], targets: number[][], last: Featu
     }
   }
 
-  return forward(scaledLast).output.map((value, column) =>
-    Number.isFinite(value)
-      ? 1 + clamp(value, 0, 1) * (N_MAX - 1)
-      : mean(targets.map((target) => target[column])),
-  );
+  return forward(scaledLast).output.map((value) => Number.isFinite(value) ? value : 1 / N_MAX);
 }
 
 function sanitizePrediction(numbers: number[], random: () => number): number[] {
