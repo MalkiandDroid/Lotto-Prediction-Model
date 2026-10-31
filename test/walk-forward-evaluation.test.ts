@@ -89,7 +89,13 @@ test("walk-forward metrics train only through each cutoff and score the next rea
       fold.selectedTicket.absoluteSumDifference,
       Math.abs(fold.selectedTicket.numbers.reduce((sum, number) => sum + number, 0) - fold.actualSum),
     );
-    assert.ok(["passed", "fallback"].includes(fold.selectedTicket.filterStatus));
+    assert.ok(fold.selectedTicket.activeFlagCount >= 0);
+    assert.equal(
+      fold.selectedTicket.activeFlagCount,
+      fold.selectedTicket.structuralFlagCount
+        + fold.selectedTicket.rareMetricCount
+        + fold.selectedTicket.modelAgreementCount,
+    );
   }
 
   assert.equal(result.summary.deterministicRepeat.checkedFolds, 3);
@@ -98,6 +104,8 @@ test("walk-forward metrics train only through each cutoff and score the next rea
   assert.equal(result.folds[0].tickets.length, 10);
   assert.equal(result.folds[0].tickets.filter((ticket) => ticket.ticketKind === "model").length, 7);
   assert.equal(result.folds[0].tickets.filter((ticket) => ticket.ticketKind === "ensemble").length, 3);
+  assert.ok(result.summary.selectedTicketFlagRate !== null);
+  assert.ok(result.summary.candidateTicketFlagRate !== null);
   assert.equal(result.summary.hitDistribution.reduce((sum, entry) => sum + entry.foldCount, 0), 3);
   assert.doesNotThrow(() => api.walkForwardEvaluation.run.responses[200].parse(result));
 });

@@ -4,6 +4,7 @@ import type {
   DigitPredecessorAuditResponse,
   DrawResponse,
   PredictionResponse,
+  TicketReviewResponse,
   WalkForwardEvaluationResponse,
 } from "@shared/routes";
 
@@ -89,6 +90,17 @@ export function usePredictions() {
   });
 }
 
+export function useTicketReviews() {
+  return useQuery<TicketReviewResponse>({
+    queryKey: [api.ticketReviews.list.path],
+    queryFn: async () => {
+      const response = await fetch(api.ticketReviews.list.path, { credentials: "include" });
+      if (!response.ok) throw new Error("Failed to load ticket review history");
+      return api.ticketReviews.list.responses[200].parse(await response.json());
+    },
+  });
+}
+
 // ============================================
 // MUTATION HOOKS
 // ============================================
@@ -108,6 +120,7 @@ export function useSyncDraws() {
       queryClient.invalidateQueries({ queryKey: [api.draws.list.path] });
       queryClient.invalidateQueries({ queryKey: [api.draws.stats.path] });
       queryClient.invalidateQueries({ queryKey: [api.digitMutations.predecessorAudit.path] });
+      queryClient.invalidateQueries({ queryKey: [api.ticketReviews.list.path] });
     },
   });
 }
@@ -125,6 +138,7 @@ export function useGeneratePrediction() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.predictions.list.path] });
+      queryClient.invalidateQueries({ queryKey: [api.ticketReviews.list.path] });
     },
   });
 }

@@ -243,7 +243,7 @@ const evaluatedTicketSchema = z.object({
 
 const structuralFlagSchema = z.object({
   id: z.enum(STRUCTURAL_FLAG_IDS),
-  name: z.string(),
+  label: z.string(),
   detail: z.string(),
   affectedNumbers: z.array(z.number()),
   overlapNote: z.string().nullable(),

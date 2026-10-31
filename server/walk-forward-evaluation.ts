@@ -305,7 +305,7 @@ export function evaluateEnsembleWalkForward(
   }
 
   const protocol: WalkForwardEvaluation["protocol"] = {
-    version: "ensemble-walk-forward-v1",
+    version: "ensemble-walk-forward-v2",
     label: "historical walk-forward; retrospective diagnostic, not prospective validation",
     targetDefinition: "next chronological draw after the training cutoff",
     markovDivergenceDefinition: "Jensen–Shannon divergence in bits between the normalized Markov event distribution and the realized draw's equal-weight winner and bonus events",

@@ -256,15 +256,13 @@ export function calculateModelAgreement(
   tickets: readonly AgreementTicket[],
   requiredSharedPicks = MODEL_AGREEMENT_MINIMUM,
 ): ModelAgreement[][] {
-  const modelTickets = tickets
-    .map((ticket, index) => ({ ticket, index }))
-    .filter(({ ticket }) => ticket.ticketKind === "model");
+  const modelTickets = tickets.filter((ticket) => ticket.ticketKind === "model");
 
   return tickets.map((ticket) => {
     const comparisonModels = ticket.ticketKind === "model"
-      ? modelTickets.filter(({ ticket: other }) => other.modelKey !== ticket.modelKey)
+      ? modelTickets.filter((other) => other.modelKey !== ticket.modelKey)
       : modelTickets;
-    return comparisonModels.flatMap(({ ticket: other }) => {
+    return comparisonModels.flatMap((other) => {
       const sharedNumbers = ticket.numbers
         .filter((number) => other.numbers.includes(number))
         .sort((left, right) => left - right);
@@ -313,7 +311,7 @@ export function scoreTicketOutcome(
 } {
   const winningSet = new Set(winningNumbers);
   const winningHits = ticketNumbers.filter((number) => winningSet.has(number)).length;
-  const bonusHit = bonus !== null && ticketNumbers.includes(bonus);
+  const bonusHit = bonus !== null && !winningSet.has(bonus) && ticketNumbers.includes(bonus);
   const totalEventHits = winningHits + (bonusHit ? 1 : 0);
   return {
     winningHits,

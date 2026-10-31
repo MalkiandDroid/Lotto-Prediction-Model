@@ -8,8 +8,6 @@ import {
   Sigma,
   SlidersHorizontal,
   Braces,
-  CheckCircle2,
-  XCircle,
   ChevronDown,
 } from "lucide-react";
 import type { PredictionResponse } from "@shared/routes";
@@ -29,14 +27,11 @@ interface PredictionProps {
 export function PredictionCard({ numbers, score, modelLabel, ticketKind, reasoning, index, details }: PredictionProps) {
   // Sort numbers for display
   const sortedNumbers = [...numbers].sort((a, b) => a - b);
-  const filterChecks = details.filterChecks ?? [];
-  const passedFilterCount = filterChecks.filter((check) => check.passed).length;
-  const failedFilterChecks = filterChecks.filter((check) => !check.passed);
-  const filterSummary = filterChecks.length !== 7
-    ? "Filter details unavailable"
-    : details.filterStatus === "fallback"
-      ? `Fallback · ${passedFilterCount}/7 pass`
-      : `${passedFilterCount}/7 pass`;
+  const structuralFlags = details.structuralFlags ?? [];
+  const historicalRarity = details.historicalRarity ?? [];
+  const rareMetrics = historicalRarity.filter((metric) => metric.isRare);
+  const modelAgreement = details.modelAgreement ?? [];
+  const activeSignalCount = structuralFlags.length + rareMetrics.length + modelAgreement.length;
 
   return (
     <motion.div
@@ -123,63 +118,87 @@ export function PredictionCard({ numbers, score, modelLabel, ticketKind, reasoni
             </div>
             <div className="rounded-lg bg-background/30 p-2">
               <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
-                <SlidersHorizontal className="h-3 w-3 text-primary" /> Filters
+                <SlidersHorizontal className="h-3 w-3 text-primary" /> Review signals
               </div>
-              <p className="font-mono text-xs text-foreground">{details.filterStatus === "passed" ? "7 / 7 pass" : "fallback"}</p>
+              <p className="font-mono text-xs text-foreground">{activeSignalCount} active</p>
             </div>
           </div>
           <details className="group mt-3 rounded-lg border border-primary/20 bg-background/25">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
-              <span>Preview the 7 filters</span>
+              <span>Pattern review signals</span>
               <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                {filterSummary}
+                {structuralFlags.length} structural · {rareMetrics.length} rare · {modelAgreement.length} agreement
                 <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
               </span>
             </summary>
             <div className="space-y-2 border-t border-white/5 p-3">
-              {details.filterStatus === "fallback" && (
-                <p className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-xs leading-relaxed text-foreground">
-                  No eligible passing candidate was found in the search, so this fallback ticket was returned.
-                  {failedFilterChecks.length > 0
-                    ? ` This ticket fails ${failedFilterChecks.length} of the current checks.`
-                    : " This fallback ticket happens to meet all seven checks."}
-                </p>
-              )}
-              {filterChecks.length === 0 ? (
-                <p className="text-xs text-muted-foreground">Filter details are unavailable for this result.</p>
+              <p className="rounded-md border border-sky-400/20 bg-sky-400/5 p-3 text-xs leading-relaxed text-muted-foreground">
+                These are advisory review signals only. They do not remove or down-rank this ticket.
+                Historical rates describe observed draws, not different theoretical odds.
+              </p>
+              {structuralFlags.length === 0 ? (
+                <p className="text-xs text-muted-foreground">No structural pattern flags for this ticket.</p>
               ) : (
-                filterChecks.map((check) => (
+                structuralFlags.map((flag) => (
                   <div
-                    key={check.id}
-                    className={`rounded-md border p-3 ${
-                      check.passed
-                        ? "border-emerald-500/20 bg-emerald-500/5"
-                        : "border-rose-500/30 bg-rose-500/5"
-                    }`}
+                    key={flag.id}
+                    className="rounded-md border border-amber-400/25 bg-amber-400/5 p-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                      <span className="text-sm font-semibold">{check.name}</span>
-                      <span className={`inline-flex items-center gap-1 text-xs font-semibold ${check.passed ? "text-emerald-300" : "text-rose-300"}`}>
-                        {check.passed ? (
-                          <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
-                        ) : (
-                          <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
-                        )}
-                        {check.passed ? "Pass" : "Fail"}
-                      </span>
+                      <span className="text-sm font-semibold">{flag.label}</span>
+                      <span className="text-xs font-mono text-amber-200">{flag.affectedNumbers.join(" · ") || "ticket-level"}</span>
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{check.rule}</p>
-                    <p className="mt-1 font-mono text-xs text-foreground">{check.measurement}</p>
-                    {check.overlapNote && (
-                      <p className="mt-1 text-xs text-amber-200/90">{check.overlapNote}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{flag.detail}</p>
+                    {flag.overlapNote && (
+                      <p className="mt-1 text-xs text-amber-200/90">{flag.overlapNote}</p>
                     )}
                   </div>
                 ))
               )}
-              <p className="text-xs text-muted-foreground">
-                The band check rejects only six picks in one current band, so four in a band can pass.
-                These checks describe the current filter rules; they are not evidence that a ticket is more likely to win.
-              </p>
+              <div className="rounded-md border border-white/5 p-3">
+                <h5 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Observed historical feature rates</h5>
+                <div className="mt-2 space-y-1.5">
+                  {historicalRarity.map((metric) => (
+                    <p key={metric.id} className="flex flex-wrap justify-between gap-x-3 text-xs">
+                      <span>{metric.label}: {metric.candidateValue}</span>
+                      <span className={metric.isRare ? "font-mono text-amber-200" : "font-mono text-muted-foreground"}>
+                        {metric.occurrenceCount}/{metric.sampleSize} draws
+                        {metric.empiricalRate === null ? " · sample too small" : ` · ${(metric.empiricalRate * 100).toFixed(1)}%`}
+                        {metric.isRare ? " · rare in sample" : ""}
+                      </span>
+                    </p>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  A feature is marked rare only with at least 30 prior draws and an observed exact-value rate of 5% or less.
+                </p>
+              </div>
+              <div className="rounded-md border border-white/5 p-3">
+                <h5 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Model agreement</h5>
+                {modelAgreement.length ? (
+                  <ul className="mt-2 space-y-1.5">
+                    {modelAgreement.map((agreement) => (
+                      <li key={`${agreement.relation}-${agreement.peerModelKey}`} className="text-xs text-foreground">
+                        {agreement.relation === "model-pair" ? "Model overlap" : "Ensemble alignment"} with{" "}
+                        <span className="font-semibold">{agreement.peerModelLabel}</span>:{" "}
+                        <span className="font-mono">{agreement.sharedNumbers.join(" · ")}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    No other model ticket shares at least three picks.
+                  </p>
+                )}
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  Agreement is a review cue, not evidence that shared picks are more likely.
+                </p>
+              </div>
+              {details.searchFallback && (
+                <p className="text-xs text-muted-foreground">
+                  Candidate search fallback was used because it could not find a distinct ticket within the search attempts.
+                </p>
+              )}
             </div>
           </details>
           <p className="mt-3 text-xs text-muted-foreground">

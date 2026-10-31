@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import type { Server } from "http";
+import { randomUUID } from "node:crypto";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { generateEnsemblePredictions } from "./ensemble";
@@ -52,6 +53,7 @@ export async function registerRoutes(
       
       // Batch insert
       await storage.createDraws(validDraws);
+      await storage.settlePendingTicketReviews(await storage.getDraws(5000));
       
       res.json({ message: "Sync successful", count: validDraws.length });
     } catch (error) {
@@ -161,18 +163,40 @@ export async function registerRoutes(
     const best = results
       .filter((prediction) => prediction.ticketKind === "ensemble")
       .sort((a, b) => b.score - a.score)[0];
-    await storage.createPrediction({
+    const runId = randomUUID();
+    const reviews = results.map((prediction) => ({
+      runId,
+      historyCutoffDate: prediction.details.lastDrawDate,
+      modelKey: prediction.modelKey,
+      modelLabel: prediction.modelLabel,
+      ticketKind: prediction.ticketKind,
+      numbers: prediction.numbers,
+      score: prediction.score,
+      structuralFlags: prediction.details.structuralFlags,
+      historicalRarity: prediction.details.historicalRarity,
+      modelAgreement: prediction.details.modelAgreement,
+    }));
+    await storage.recordPredictionRun({
       numbers: best.numbers,
-      method: "Ensemble (Markov+Viterbi HMM+Sum+RF+NN+Filters)",
+      method: "Ensemble (Markov+Viterbi HMM+Sum+RF+NN+Pattern Review)",
       confidenceScore: best.score,
-    });
+    }, reviews);
     
-    res.json(results);
+    res.json(api.predictions.generate.responses[200].parse(results));
   });
   
   app.get(api.predictions.list.path, async (req, res) => {
     const preds = await storage.getPredictions();
     res.json(preds);
+  });
+
+  app.get(api.ticketReviews.list.path, async (_req, res) => {
+    const reviews = await storage.getTicketReviews(100);
+    const serialized = reviews.map((review) => ({
+      ...review,
+      generatedAt: review.generatedAt.toISOString(),
+    }));
+    res.json(api.ticketReviews.list.responses[200].parse(serialized));
   });
 
   // Seed Data if empty (simulated sync just to have something)
