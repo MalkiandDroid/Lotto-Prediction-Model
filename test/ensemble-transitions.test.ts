@@ -55,6 +55,10 @@ test("RF and NN event targets include the bonus without assigning within-draw ch
 
   assert.equal(forecast.predictions.length, 10);
   assert.doesNotThrow(() => api.predictions.generate.responses[200].parse(forecast.predictions));
+  assert.ok(forecast.predictions.every((prediction) => prediction.details.filterChecks.length === 7));
+  assert.ok(forecast.predictions
+    .filter((prediction) => prediction.details.filterStatus === "passed")
+    .every((prediction) => prediction.details.filterChecks.every((check) => check.passed)));
   assert.ok(Math.abs(forecast.rfEventProbabilities[58] - 1 / 7) < 1e-8);
   assert.ok(Math.abs(forecast.rfEventProbabilities[0] - 1 / 7) < 1e-8);
   assert.ok(Math.abs(forecast.nnEventProbabilities.reduce((sum, value) => sum + value, 0) - 1) < 1e-8);

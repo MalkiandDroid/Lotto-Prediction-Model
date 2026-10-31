@@ -1,7 +1,17 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { motion } from "framer-motion";
-import { Sparkles, BrainCircuit, GitBranch, Sigma, SlidersHorizontal, Braces } from "lucide-react";
+import {
+  Sparkles,
+  BrainCircuit,
+  GitBranch,
+  Sigma,
+  SlidersHorizontal,
+  Braces,
+  CheckCircle2,
+  XCircle,
+  ChevronDown,
+} from "lucide-react";
 import type { PredictionResponse } from "@shared/routes";
 
 type PredictionDetails = PredictionResponse[number]["details"];
@@ -19,6 +29,14 @@ interface PredictionProps {
 export function PredictionCard({ numbers, score, modelLabel, ticketKind, reasoning, index, details }: PredictionProps) {
   // Sort numbers for display
   const sortedNumbers = [...numbers].sort((a, b) => a - b);
+  const filterChecks = details.filterChecks ?? [];
+  const passedFilterCount = filterChecks.filter((check) => check.passed).length;
+  const failedFilterChecks = filterChecks.filter((check) => !check.passed);
+  const filterSummary = filterChecks.length !== 7
+    ? "Filter details unavailable"
+    : details.filterStatus === "fallback"
+      ? `Fallback · ${passedFilterCount}/7 pass`
+      : `${passedFilterCount}/7 pass`;
 
   return (
     <motion.div
@@ -110,6 +128,60 @@ export function PredictionCard({ numbers, score, modelLabel, ticketKind, reasoni
               <p className="font-mono text-xs text-foreground">{details.filterStatus === "passed" ? "7 / 7 pass" : "fallback"}</p>
             </div>
           </div>
+          <details className="group mt-3 rounded-lg border border-primary/20 bg-background/25">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+              <span>Preview the 7 filters</span>
+              <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                {filterSummary}
+                <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
+              </span>
+            </summary>
+            <div className="space-y-2 border-t border-white/5 p-3">
+              {details.filterStatus === "fallback" && (
+                <p className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-xs leading-relaxed text-foreground">
+                  No eligible passing candidate was found in the search, so this fallback ticket was returned.
+                  {failedFilterChecks.length > 0
+                    ? ` This ticket fails ${failedFilterChecks.length} of the current checks.`
+                    : " This fallback ticket happens to meet all seven checks."}
+                </p>
+              )}
+              {filterChecks.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Filter details are unavailable for this result.</p>
+              ) : (
+                filterChecks.map((check) => (
+                  <div
+                    key={check.id}
+                    className={`rounded-md border p-3 ${
+                      check.passed
+                        ? "border-emerald-500/20 bg-emerald-500/5"
+                        : "border-rose-500/30 bg-rose-500/5"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <span className="text-sm font-semibold">{check.name}</span>
+                      <span className={`inline-flex items-center gap-1 text-xs font-semibold ${check.passed ? "text-emerald-300" : "text-rose-300"}`}>
+                        {check.passed ? (
+                          <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
+                        ) : (
+                          <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
+                        )}
+                        {check.passed ? "Pass" : "Fail"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{check.rule}</p>
+                    <p className="mt-1 font-mono text-xs text-foreground">{check.measurement}</p>
+                    {check.overlapNote && (
+                      <p className="mt-1 text-xs text-amber-200/90">{check.overlapNote}</p>
+                    )}
+                  </div>
+                ))
+              )}
+              <p className="text-xs text-muted-foreground">
+                The band check rejects only six picks in one current band, so four in a band can pass.
+                These checks describe the current filter rules; they are not evidence that a ticket is more likely to win.
+              </p>
+            </div>
+          </details>
           <p className="mt-3 text-xs text-muted-foreground">
             Six picks are displayed low-to-high only. All six winners and the bonus are treated as draw events;
             matching the bonus earns the same one-hit credit.

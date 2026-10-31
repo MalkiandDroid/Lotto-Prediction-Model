@@ -233,6 +233,23 @@ const evaluatedTicketSchema = z.object({
   filterStatus: z.enum(["passed", "fallback"]),
 });
 
+const ticketFilterChecksSchema = z.array(z.object({
+  id: z.enum([
+    "run-under-five",
+    "not-one-decade",
+    "spread-over-nine",
+    "run-under-four",
+    "exclude-spread-seven-to-nine",
+    "last-digit-count",
+    "first-digit-count",
+  ]),
+  name: z.string(),
+  rule: z.string(),
+  measurement: z.string(),
+  passed: z.boolean(),
+  overlapNote: z.string().nullable(),
+}));
+
 const walkForwardEvaluationSchema = z.object({
   protocol: z.object({
     version: z.literal("ensemble-walk-forward-v1"),
@@ -423,6 +440,7 @@ export const api = {
             rfPrediction: z.array(z.number()),
             nnPrediction: z.array(z.number()),
             mutationTop: z.array(z.number()),
+            filterChecks: ticketFilterChecksSchema,
             rawScore: z.number(),
             filterStatus: z.enum(["passed", "fallback"]),
           }),
