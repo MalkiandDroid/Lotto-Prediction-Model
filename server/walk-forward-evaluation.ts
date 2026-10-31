@@ -1,7 +1,6 @@
 import type { Draw } from "@shared/schema";
 import {
   generateEnsembleForecast,
-  generateFilteredRandomTicket,
   sumToBin,
   type EnsembleForecast,
 } from "./ensemble";
@@ -50,13 +49,6 @@ export type WalkForwardFold = {
   nnMeanAbsoluteError: number;
   rfNnSharedNumberCount: number;
   tickets: EvaluatedTicket[];
-  randomBaseline: {
-    numbers: number[];
-    winningNumberHits: number;
-    bonusHit: boolean;
-    realizedHits: number;
-    filterStatus: "passed";
-  };
   selectedTicket: EvaluatedTicket;
   rawScoreHitRankCorrelation: number | null;
 };
@@ -70,8 +62,6 @@ export type WalkForwardEvaluation = {
     rfDefinition: "weighted-neighbor event-distribution estimator; not scikit-learn RandomForest";
     nnDefinition: "TypeScript ReLU 59-class event-distribution network trained at each cutoff";
     seed: 42;
-    randomBaselineDefinition: "uniform six-number ticket from 1–59, rejection-sampled until it passes the existing seven ticket filters";
-    randomBaselineSeed: 20261031;
   };
   status: "complete" | "insufficient-history";
   reason: string | null;
@@ -100,14 +90,6 @@ export type WalkForwardEvaluation = {
       scope: "most recent evaluated folds, up to three";
     };
     hitDistribution: Array<{ hits: number; foldCount: number }>;
-    ticketHitComparisons: Array<{
-      modelKey: string;
-      modelLabel: string;
-      foldCount: number;
-      meanWinningNumberHits: number | null;
-      meanBonusHits: number | null;
-      meanTotalHits: number | null;
-    }>;
   };
   folds: WalkForwardFold[];
 };
@@ -251,7 +233,6 @@ function scoreFold(
   trainingDraws: Draw[],
   targetDraw: Draw,
   forecast: EnsembleForecast,
-  targetIndex: number,
 ): WalkForwardFold {
   const actualNumbers = [...targetDraw.winningNumbers].sort((a, b) => a - b);
   const actualBonus = targetDraw.bonus !== null && targetDraw.bonus >= 1 && targetDraw.bonus <= NUMBER_COUNT
@@ -262,8 +243,6 @@ function scoreFold(
   const actualTotalEventSum = actualEvents.reduce((sum, number) => sum + number, 0);
   const realizedHMMState = sumToBin(actualTotalEventSum, forecast.hmmSumBinEdges);
   const tickets = makeTicketMetrics(forecast, actualNumbers, actualBonus, actualSum);
-  const randomNumbers = generateFilteredRandomTicket(20261031 + targetIndex * 104729);
-  const randomHits = scoreTicketHits(randomNumbers, actualNumbers, actualBonus);
   const ensembleTickets = tickets.filter((ticket) => ticket.ticketKind === "ensemble");
   const ticketCorrelation = spearmanCorrelation(
     ensembleTickets.map((ticket) => ticket.rawEnsembleScore),
@@ -291,11 +270,6 @@ function scoreFold(
     nnMeanAbsoluteError: probabilityMeanAbsoluteError(forecast.nnEventProbabilities, actualEvents),
     rfNnSharedNumberCount: countOverlap(forecast.rfPrediction, forecast.nnPrediction),
     tickets,
-    randomBaseline: {
-      numbers: randomNumbers,
-      ...randomHits,
-      filterStatus: "passed",
-    },
     selectedTicket: chooseServedTicket(tickets),
     rawScoreHitRankCorrelation: ticketCorrelation,
   };
@@ -328,8 +302,6 @@ export function evaluateEnsembleWalkForward(
     rfDefinition: "weighted-neighbor event-distribution estimator; not scikit-learn RandomForest",
     nnDefinition: "TypeScript ReLU 59-class event-distribution network trained at each cutoff",
     seed: 42,
-    randomBaselineDefinition: "uniform six-number ticket from 1–59, rejection-sampled until it passes the existing seven ticket filters",
-    randomBaselineSeed: 20261031,
   };
 
   const firstTargetIndex = Math.max(warmupDraws, chronologicalDraws.length - requestedFolds);
@@ -340,7 +312,7 @@ export function evaluateEnsembleWalkForward(
     const trainingDraws = chronologicalDraws.slice(0, targetIndex);
     const newestFirstTraining = [...trainingDraws].reverse();
     const forecast = generateEnsembleForecast(newestFirstTraining);
-    folds.push(scoreFold(trainingDraws, chronologicalDraws[targetIndex], forecast, targetIndex));
+    folds.push(scoreFold(trainingDraws, chronologicalDraws[targetIndex], forecast));
     forecastsForRepeatCheck.push({ training: newestFirstTraining, forecast });
   }
 
@@ -361,34 +333,6 @@ export function evaluateEnsembleWalkForward(
   );
   const foldCount = folds.length;
   const insufficient = foldCount === 0;
-  const modelTicketKeys = [...new Map(
-    folds.flatMap((fold) => fold.tickets
-      .filter((ticket) => ticket.ticketKind === "model")
-      .map((ticket) => [ticket.modelKey, ticket.modelLabel] as const)),
-  ).entries()];
-  const ticketHitComparisons = [
-    ...modelTicketKeys.map(([modelKey, modelLabel]) => {
-      const tickets = folds.flatMap((fold) =>
-        fold.tickets.filter((ticket) => ticket.ticketKind === "model" && ticket.modelKey === modelKey),
-      );
-      return {
-        modelKey,
-        modelLabel,
-        foldCount: tickets.length,
-        meanWinningNumberHits: average(tickets.map((ticket) => ticket.winningNumberHits)),
-        meanBonusHits: average(tickets.map((ticket) => Number(ticket.bonusHit))),
-        meanTotalHits: average(tickets.map((ticket) => ticket.realizedHits)),
-      };
-    }),
-    {
-      modelKey: "random-baseline",
-      modelLabel: "Matched random baseline",
-      foldCount,
-      meanWinningNumberHits: average(folds.map((fold) => fold.randomBaseline.winningNumberHits)),
-      meanBonusHits: average(folds.map((fold) => Number(fold.randomBaseline.bonusHit))),
-      meanTotalHits: average(folds.map((fold) => fold.randomBaseline.realizedHits)),
-    },
-  ];
 
   return {
     protocol,
@@ -427,7 +371,6 @@ export function evaluateEnsembleWalkForward(
         scope: "most recent evaluated folds, up to three",
       },
       hitDistribution,
-      ticketHitComparisons,
     },
     folds,
   };
