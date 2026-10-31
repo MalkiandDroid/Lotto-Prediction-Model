@@ -5,6 +5,8 @@ import { cn } from "@/lib/utils";
 interface FrequencyData {
   number: number;
   frequency: number;
+  winningFrequency: number;
+  bonusFrequency: number;
   lastDrawn: string | null;
 }
 
@@ -34,7 +36,7 @@ export function HeatmapGrid({ data, isLoading }: HeatmapGridProps) {
   return (
     <Card className="glass-panel border-border/50">
       <CardHeader>
-        <CardTitle className="text-lg">Frequency Heatmap</CardTitle>
+        <CardTitle className="text-lg">Event Frequency Heatmap</CardTitle>
       </CardHeader>
       <CardContent>
         {isLoading ? (
@@ -66,7 +68,9 @@ export function HeatmapGrid({ data, isLoading }: HeatmapGridProps) {
                   <TooltipContent>
                     <div className="text-xs">
                       <p className="font-bold">Number {num}</p>
-                      <p>Frequency: {stat?.frequency ?? 0}</p>
+                      <p>Total events: {stat?.frequency ?? 0}</p>
+                      <p>Winning-number events: {stat?.winningFrequency ?? 0}</p>
+                      <p>Bonus events: {stat?.bonusFrequency ?? 0}</p>
                       <p className="text-muted-foreground">
                         Last drawn: {stat?.lastDrawn ? new Date(stat.lastDrawn).toLocaleDateString() : 'Never'}
                       </p>

@@ -200,22 +200,30 @@ export default function Home() {
                     </motion.div>
                   ) : isGenerating ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {[1, 2, 3].map((i) => (
+                      {Array.from({ length: 10 }, (_, i) => i + 1).map((i) => (
                         <div key={i} className="h-64 rounded-2xl bg-secondary/20 animate-pulse" />
                       ))}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {predictions?.map((pred, idx) => (
-                        <PredictionCard 
-                          key={idx}
-                          index={idx}
-                          numbers={pred.numbers}
-                          score={pred.score}
-                          reasoning={pred.reasoning}
-                          details={pred.details}
-                        />
-                      ))}
+                    <div className="space-y-4">
+                      <p className="text-sm text-muted-foreground">
+                        Seven independent model tickets and three ensemble tickets. Each has six picks; all six winners
+                        and the bonus are treated as equal draw events, and a bonus match counts as one hit.
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {predictions?.map((pred, idx) => (
+                          <PredictionCard
+                            key={idx}
+                            index={idx}
+                            numbers={pred.numbers}
+                            score={pred.score}
+                            modelLabel={pred.modelLabel}
+                            ticketKind={pred.ticketKind}
+                            reasoning={pred.reasoning}
+                            details={pred.details}
+                          />
+                        ))}
+                      </div>
                     </div>
                   )}
                 </AnimatePresence>
@@ -234,24 +242,25 @@ export default function Home() {
                       <div>
                         <h4 className="font-bold text-white mb-2">Markov transitions</h4>
                         <p className="text-sm text-muted-foreground">
-                          Flattens the chronological draw stream into a 59 × 59 next-number probability matrix,
-                          then scores candidates from the latest draw.
+                          Uses adjacent draw-to-draw transitions only. The six winning values are unordered;
+                          the bonus is a peer event, and transitions never depend on sorted within-draw positions.
                         </p>
                       </div>
                       
                       <div>
                         <h4 className="font-bold text-white mb-2">Sum transitions + Viterbi</h4>
                         <p className="text-sm text-muted-foreground">
-                          Autocorrelation discovers key lags, while a quantile-binned HMM predicts the next sum state
-                          and maps that state back to number preferences.
+                          Autocorrelation and the quantile-binned HMM use the total event sum for each draw
+                          (six winners plus the bonus when available) and map the next state back to number preferences.
                         </p>
                       </div>
 
                       <div>
                         <h4 className="font-bold text-white mb-2">RF + NN features</h4>
                         <p className="text-sm text-muted-foreground">
-                          Each draw becomes a feature vector containing normalized numbers, sum, gaps, consecutive pairs,
-                          odd/low/high balance, bonus and extra values, weekday and draw interval, plus cutoff-safe mutation evidence.
+                          RF-style and neural models estimate event probabilities over 1–59 from prior draws.
+                          Their targets include all six winners and the bonus as equal draw events; sorted numbers
+                          are only a set representation, not an event sequence.
                         </p>
                       </div>
 

@@ -19,8 +19,13 @@ export type WalkForwardEvaluationOptions = {
 
 export type EvaluatedTicket = {
   numbers: number[];
+  ticketKind: "model" | "ensemble";
+  modelKey: string;
+  modelLabel: string;
   ensembleScore: number;
   rawEnsembleScore: number;
+  winningNumberHits: number;
+  bonusHit: boolean;
   realizedHits: number;
   absoluteSumDifference: number;
   filterStatus: "passed" | "fallback";
@@ -31,14 +36,16 @@ export type WalkForwardFold = {
   trainingCutoffDate: string;
   targetDrawDate: string;
   actualNumbers: number[];
+  actualBonus: number | null;
   actualSum: number;
+  actualTotalEventSum: number;
   markovJensenShannonBits: number;
   hmmPredictedState: number;
   hmmRealizedState: number;
   hmmStateAgreed: boolean;
-  rfContinuousPrediction: number[];
+  rfEventProbabilities: number[];
   rfMeanAbsoluteError: number;
-  nnContinuousPrediction: number[];
+  nnEventProbabilities: number[];
   nnMeanAbsoluteError: number;
   rfNnSharedNumberCount: number;
   tickets: EvaluatedTicket[];
@@ -51,9 +58,9 @@ export type WalkForwardEvaluation = {
     version: "ensemble-walk-forward-v1";
     label: "historical walk-forward; retrospective diagnostic, not prospective validation";
     targetDefinition: "next chronological draw after the training cutoff";
-    markovDivergenceDefinition: "Jensen–Shannon divergence in bits between the normalized Markov candidate distribution and six equal realized-number probabilities";
-    rfDefinition: "weighted-neighbor continuous regressor already used by the app; not scikit-learn RandomForest";
-    nnDefinition: "TypeScript ReLU regressor trained at each cutoff";
+    markovDivergenceDefinition: "Jensen–Shannon divergence in bits between the normalized Markov event distribution and the realized draw's equal-weight winner and bonus events";
+    rfDefinition: "weighted-neighbor event-distribution estimator; not scikit-learn RandomForest";
+    nnDefinition: "TypeScript ReLU 59-class event-distribution network trained at each cutoff";
     seed: 42;
   };
   status: "complete" | "insufficient-history";
@@ -70,6 +77,7 @@ export type WalkForwardEvaluation = {
     nnMeanAbsoluteError: number | null;
     rfNnMeanSharedNumbers: number | null;
     selectedTicketMeanHits: number | null;
+    selectedTicketMeanBonusHits: number | null;
     selectedTicketMeanAbsoluteSumDifference: number | null;
     selectedTicketFilterPassRate: number | null;
     candidateTicketFilterPassRate: number | null;
@@ -91,11 +99,14 @@ function average(values: number[]): number | null {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-export function jensenShannonDivergenceBits(predicted: number[], actualNumbers: number[]): number {
+export function jensenShannonDivergenceBits(predicted: number[], actualEvents: number[]): number {
   const actual = Array(NUMBER_COUNT).fill(0) as number[];
-  for (const number of actualNumbers) {
+  const validEvents = actualEvents.filter((number) =>
+    Number.isInteger(number) && number >= 1 && number <= NUMBER_COUNT,
+  );
+  for (const number of validEvents) {
     if (Number.isInteger(number) && number >= 1 && number <= NUMBER_COUNT) {
-      actual[number - 1] = 1 / WINNING_NUMBER_COUNT;
+      actual[number - 1] += 1 / validEvents.length;
     }
   }
   const midpoint = predicted.map((probability, index) => (probability + actual[index]) / 2);
@@ -134,6 +145,32 @@ function countOverlap(left: number[], right: number[]): number {
   return left.filter((number) => rightSet.has(number)).length;
 }
 
+export function scoreTicketHits(
+  ticketNumbers: number[],
+  winningNumbers: number[],
+  bonus: number | null,
+): { winningNumberHits: number; bonusHit: boolean; realizedHits: number } {
+  const winningNumberHits = countOverlap(ticketNumbers, winningNumbers);
+  const bonusHit = bonus !== null && ticketNumbers.includes(bonus);
+  return {
+    winningNumberHits,
+    bonusHit,
+    realizedHits: winningNumberHits + Number(bonusHit),
+  };
+}
+
+function eventDistribution(actualEvents: number[]): number[] {
+  const valid = actualEvents.filter((number) => Number.isInteger(number) && number >= 1 && number <= NUMBER_COUNT);
+  const result = Array(NUMBER_COUNT).fill(0) as number[];
+  if (valid.length) for (const number of valid) result[number - 1] += 1 / valid.length;
+  return result;
+}
+
+function probabilityMeanAbsoluteError(predicted: number[], actualEvents: number[]): number {
+  const actual = eventDistribution(actualEvents);
+  return average(predicted.map((probability, index) => Math.abs(probability - actual[index]))) ?? 0;
+}
+
 function dateKey(draw: Draw): string {
   return String(draw.drawDate).slice(0, 10);
 }
@@ -149,8 +186,8 @@ function forecastFingerprint(forecast: EnsembleForecast): string {
     markovProbabilityByNumber: forecast.markovProbabilityByNumber,
     hmmNextState: forecast.hmmNextState,
     hmmSumBinEdges: forecast.hmmSumBinEdges,
-    rfContinuousPrediction: forecast.rfContinuousPrediction,
-    nnContinuousPrediction: forecast.nnContinuousPrediction,
+    rfEventProbabilities: forecast.rfEventProbabilities,
+    nnEventProbabilities: forecast.nnEventProbabilities,
     rfPrediction: forecast.rfPrediction,
     nnPrediction: forecast.nnPrediction,
   });
@@ -159,22 +196,37 @@ function forecastFingerprint(forecast: EnsembleForecast): string {
 function makeTicketMetrics(
   forecast: EnsembleForecast,
   actualNumbers: number[],
+  actualBonus: number | null,
   actualSum: number,
 ): EvaluatedTicket[] {
-  return forecast.predictions.map((prediction) => ({
-    numbers: [...prediction.numbers],
-    ensembleScore: prediction.score,
-    rawEnsembleScore: prediction.details.rawScore,
-    realizedHits: countOverlap(prediction.numbers, actualNumbers),
-    absoluteSumDifference: Math.abs(
-      prediction.numbers.reduce((sum, number) => sum + number, 0) - actualSum,
-    ),
-    filterStatus: prediction.details.filterStatus,
-  }));
+  return forecast.predictions.map((prediction) => {
+    const { winningNumberHits, bonusHit, realizedHits } = scoreTicketHits(
+      prediction.numbers,
+      actualNumbers,
+      actualBonus,
+    );
+    return {
+      numbers: [...prediction.numbers],
+      ticketKind: prediction.ticketKind,
+      modelKey: prediction.modelKey,
+      modelLabel: prediction.modelLabel,
+      ensembleScore: prediction.score,
+      rawEnsembleScore: prediction.details.rawScore,
+      winningNumberHits,
+      bonusHit,
+      realizedHits,
+      absoluteSumDifference: Math.abs(
+        prediction.numbers.reduce((sum, number) => sum + number, 0) - actualSum,
+      ),
+      filterStatus: prediction.details.filterStatus,
+    };
+  });
 }
 
 function chooseServedTicket(tickets: EvaluatedTicket[]): EvaluatedTicket {
-  return [...tickets].sort((left, right) => right.ensembleScore - left.ensembleScore)[0];
+  return [...tickets]
+    .filter((ticket) => ticket.ticketKind === "ensemble")
+    .sort((left, right) => right.ensembleScore - left.ensembleScore)[0];
 }
 
 function scoreFold(
@@ -183,12 +235,18 @@ function scoreFold(
   forecast: EnsembleForecast,
 ): WalkForwardFold {
   const actualNumbers = [...targetDraw.winningNumbers].sort((a, b) => a - b);
+  const actualBonus = targetDraw.bonus !== null && targetDraw.bonus >= 1 && targetDraw.bonus <= NUMBER_COUNT
+    ? targetDraw.bonus
+    : null;
+  const actualEvents = [...actualNumbers, ...(actualBonus === null ? [] : [actualBonus])];
   const actualSum = actualNumbers.reduce((sum, number) => sum + number, 0);
-  const realizedHMMState = sumToBin(actualSum, forecast.hmmSumBinEdges);
-  const tickets = makeTicketMetrics(forecast, actualNumbers, actualSum);
+  const actualTotalEventSum = actualEvents.reduce((sum, number) => sum + number, 0);
+  const realizedHMMState = sumToBin(actualTotalEventSum, forecast.hmmSumBinEdges);
+  const tickets = makeTicketMetrics(forecast, actualNumbers, actualBonus, actualSum);
+  const ensembleTickets = tickets.filter((ticket) => ticket.ticketKind === "ensemble");
   const ticketCorrelation = spearmanCorrelation(
-    tickets.map((ticket) => ticket.rawEnsembleScore),
-    tickets.map((ticket) => ticket.realizedHits),
+    ensembleTickets.map((ticket) => ticket.rawEnsembleScore),
+    ensembleTickets.map((ticket) => ticket.realizedHits),
   );
 
   return {
@@ -196,22 +254,20 @@ function scoreFold(
     trainingCutoffDate: dateKey(trainingDraws[trainingDraws.length - 1]),
     targetDrawDate: dateKey(targetDraw),
     actualNumbers,
+    actualBonus,
     actualSum,
+    actualTotalEventSum,
     markovJensenShannonBits: jensenShannonDivergenceBits(
       forecast.markovProbabilityByNumber,
-      actualNumbers,
+      actualEvents,
     ),
     hmmPredictedState: forecast.hmmNextState,
     hmmRealizedState: realizedHMMState,
     hmmStateAgreed: forecast.hmmNextState === realizedHMMState,
-    rfContinuousPrediction: forecast.rfContinuousPrediction,
-    rfMeanAbsoluteError: average(
-      forecast.rfContinuousPrediction.map((value, index) => Math.abs(value - actualNumbers[index])),
-    ) ?? 0,
-    nnContinuousPrediction: forecast.nnContinuousPrediction,
-    nnMeanAbsoluteError: average(
-      forecast.nnContinuousPrediction.map((value, index) => Math.abs(value - actualNumbers[index])),
-    ) ?? 0,
+    rfEventProbabilities: forecast.rfEventProbabilities,
+    rfMeanAbsoluteError: probabilityMeanAbsoluteError(forecast.rfEventProbabilities, actualEvents),
+    nnEventProbabilities: forecast.nnEventProbabilities,
+    nnMeanAbsoluteError: probabilityMeanAbsoluteError(forecast.nnEventProbabilities, actualEvents),
     rfNnSharedNumberCount: countOverlap(forecast.rfPrediction, forecast.nnPrediction),
     tickets,
     selectedTicket: chooseServedTicket(tickets),
@@ -242,9 +298,9 @@ export function evaluateEnsembleWalkForward(
     version: "ensemble-walk-forward-v1",
     label: "historical walk-forward; retrospective diagnostic, not prospective validation",
     targetDefinition: "next chronological draw after the training cutoff",
-    markovDivergenceDefinition: "Jensen–Shannon divergence in bits between the normalized Markov candidate distribution and six equal realized-number probabilities",
-    rfDefinition: "weighted-neighbor continuous regressor already used by the app; not scikit-learn RandomForest",
-    nnDefinition: "TypeScript ReLU regressor trained at each cutoff",
+    markovDivergenceDefinition: "Jensen–Shannon divergence in bits between the normalized Markov event distribution and the realized draw's equal-weight winner and bonus events",
+    rfDefinition: "weighted-neighbor event-distribution estimator; not scikit-learn RandomForest",
+    nnDefinition: "TypeScript ReLU 59-class event-distribution network trained at each cutoff",
     seed: 42,
   };
 
@@ -298,6 +354,7 @@ export function evaluateEnsembleWalkForward(
       nnMeanAbsoluteError: average(folds.map((fold) => fold.nnMeanAbsoluteError)),
       rfNnMeanSharedNumbers: average(folds.map((fold) => fold.rfNnSharedNumberCount)),
       selectedTicketMeanHits: average(selectedTickets.map((ticket) => ticket.realizedHits)),
+      selectedTicketMeanBonusHits: average(selectedTickets.map((ticket) => Number(ticket.bonusHit))),
       selectedTicketMeanAbsoluteSumDifference: average(
         selectedTickets.map((ticket) => ticket.absoluteSumDifference),
       ),

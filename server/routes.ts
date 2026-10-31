@@ -63,23 +63,30 @@ export async function registerRoutes(
   app.get(api.draws.stats.path, async (req, res) => {
     const draws = await storage.getDraws(1000); // Last 1000 for stats
     const totalDraws = draws.length;
-    const counts = new Map<number, number>();
+    const winningCounts = new Map<number, number>();
+    const bonusCounts = new Map<number, number>();
     const lastSeen = new Map<number, string>();
     
     draws.forEach(d => {
       d.winningNumbers.forEach(n => {
-        counts.set(n, (counts.get(n) || 0) + 1);
+        winningCounts.set(n, (winningCounts.get(n) || 0) + 1);
         if (!lastSeen.has(n)) {
           lastSeen.set(n, d.drawDate);
         }
       });
+      if (d.bonus !== null && d.bonus >= 1 && d.bonus <= 59) {
+        bonusCounts.set(d.bonus, (bonusCounts.get(d.bonus) || 0) + 1);
+        if (!lastSeen.has(d.bonus)) lastSeen.set(d.bonus, d.drawDate);
+      }
     });
     
     const frequencies = [];
     for (let i = 1; i <= 59; i++) {
       frequencies.push({
         number: i,
-        frequency: counts.get(i) || 0,
+        frequency: (winningCounts.get(i) || 0) + (bonusCounts.get(i) || 0),
+        winningFrequency: winningCounts.get(i) || 0,
+        bonusFrequency: bonusCounts.get(i) || 0,
         lastDrawn: lastSeen.get(i) || null
       });
     }
@@ -151,7 +158,9 @@ export async function registerRoutes(
     }
 
     const results = generateEnsemblePredictions(history);
-    const best = results.sort((a, b) => b.score - a.score)[0];
+    const best = results
+      .filter((prediction) => prediction.ticketKind === "ensemble")
+      .sort((a, b) => b.score - a.score)[0];
     await storage.createPrediction({
       numbers: best.numbers,
       method: "Ensemble (Markov+Viterbi HMM+Sum+RF+NN+Filters)",

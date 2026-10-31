@@ -95,10 +95,15 @@ test("ensemble predictions expose and deterministically use a separate mutation 
   const first = generateEnsemblePredictions(newestFirst);
   const repeated = generateEnsemblePredictions(newestFirst);
 
-  assert.ok(first.length > 0);
-  assert.match(first[0].details.modelName, /Digit Mutation/);
-  assert.ok(first[0].details.mutationTop.length > 0);
-  assert.ok(first[0].details.mutationTop.every((number) => number >= 1 && number <= 59));
-  assert.ok(first[0].reasoning.some((reason) => reason.startsWith("Digit mutation lead:")));
+  assert.equal(first.length, 10);
+  const mutationTicket = first.find((prediction) => prediction.modelKey === "digit-mutation");
+  assert.ok(mutationTicket);
+  assert.match(mutationTicket.details.modelName, /mutation/i);
+  assert.ok(mutationTicket.details.mutationTop.length > 0);
+  assert.ok(mutationTicket.details.mutationTop.every((number) => number >= 1 && number <= 59));
+  assert.ok(first.filter((prediction) => prediction.ticketKind === "model").length === 7);
+  assert.ok(first.filter((prediction) => prediction.ticketKind === "ensemble").length === 3);
+  assert.ok(first.every((prediction) => prediction.numbers.length === 6));
+  assert.ok(first.some((prediction) => prediction.reasoning.some((reason) => reason.startsWith("Digit mutation lead:"))));
   assert.deepEqual(first, repeated);
 });

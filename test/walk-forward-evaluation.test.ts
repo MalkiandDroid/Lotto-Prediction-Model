@@ -5,6 +5,7 @@ import type { Draw } from "../shared/schema.ts";
 import {
   evaluateEnsembleWalkForward,
   jensenShannonDivergenceBits,
+  scoreTicketHits,
 } from "../server/walk-forward-evaluation.ts";
 
 function generatedNumbers(index: number): number[] {
@@ -22,14 +23,27 @@ function generatedDraws(count: number, offset = 0): Draw[] {
   }));
 }
 
-test("Markov divergence is zero for the same distribution and one bit for disjoint six-number sets", () => {
+test("Markov divergence compares equally weighted winner and bonus events", () => {
   const sameDistribution = Array(59).fill(0) as number[];
-  for (let number = 1; number <= 6; number += 1) sameDistribution[number - 1] = 1 / 6;
-  assert.ok(Math.abs(jensenShannonDivergenceBits(sameDistribution, [1, 2, 3, 4, 5, 6])) < 1e-12);
+  for (let number = 1; number <= 7; number += 1) sameDistribution[number - 1] = 1 / 7;
+  assert.ok(Math.abs(jensenShannonDivergenceBits(sameDistribution, [1, 2, 3, 4, 5, 6, 7])) < 1e-12);
 
   const disjointDistribution = Array(59).fill(0) as number[];
-  for (let number = 1; number <= 6; number += 1) disjointDistribution[number - 1] = 1 / 6;
-  assert.ok(Math.abs(jensenShannonDivergenceBits(disjointDistribution, [7, 8, 9, 10, 11, 12]) - 1) < 1e-12);
+  for (let number = 1; number <= 7; number += 1) disjointDistribution[number - 1] = 1 / 7;
+  assert.ok(Math.abs(jensenShannonDivergenceBits(disjointDistribution, [8, 9, 10, 11, 12, 13, 14]) - 1) < 1e-12);
+});
+
+test("a bonus match earns the same one-hit credit as any winning-number match", () => {
+  assert.deepEqual(scoreTicketHits([51], [1, 2, 3, 4, 5, 6], 51), {
+    winningNumberHits: 0,
+    bonusHit: true,
+    realizedHits: 1,
+  });
+  assert.deepEqual(scoreTicketHits([31], [31, 2, 3, 4, 5, 6], 51), {
+    winningNumberHits: 1,
+    bonusHit: false,
+    realizedHits: 1,
+  });
 });
 
 test("walk-forward metrics train only through each cutoff and score the next realized draw", () => {
@@ -47,28 +61,30 @@ test("walk-forward metrics train only through each cutoff and score the next rea
     assert.equal(fold.trainingCutoffDate, chronological[targetIndex - 1].drawDate);
     assert.deepEqual(fold.actualNumbers, [...target.winningNumbers].sort((a, b) => a - b));
     assert.equal(fold.actualSum, target.winningNumbers.reduce((sum, number) => sum + number, 0));
+    assert.equal(fold.actualBonus, target.bonus);
+    assert.equal(fold.actualTotalEventSum, fold.actualSum + (target.bonus ?? 0));
     assert.ok(fold.markovJensenShannonBits >= 0 && fold.markovJensenShannonBits <= 1);
     assert.equal(fold.hmmStateAgreed, fold.hmmPredictedState === fold.hmmRealizedState);
-    assert.ok(fold.rfContinuousPrediction.every((value) => Number.isFinite(value) && value >= 1 && value <= 59));
-    assert.ok(fold.nnContinuousPrediction.every((value) => Number.isFinite(value) && value >= 1 && value <= 59));
-    assert.equal(
-      fold.rfMeanAbsoluteError,
-      fold.rfContinuousPrediction.reduce(
-        (sum, value, index) => sum + Math.abs(value - fold.actualNumbers[index]),
-        0,
-      ) / 6,
-    );
-    assert.equal(
-      fold.nnMeanAbsoluteError,
-      fold.nnContinuousPrediction.reduce(
-        (sum, value, index) => sum + Math.abs(value - fold.actualNumbers[index]),
-        0,
-      ) / 6,
-    );
+    assert.equal(fold.rfEventProbabilities.length, 59);
+    assert.equal(fold.nnEventProbabilities.length, 59);
+    assert.ok(Math.abs(fold.rfEventProbabilities.reduce((sum, value) => sum + value, 0) - 1) < 1e-8);
+    assert.ok(Math.abs(fold.nnEventProbabilities.reduce((sum, value) => sum + value, 0) - 1) < 1e-8);
+    const realizedEvents = [...fold.actualNumbers, ...(fold.actualBonus === null ? [] : [fold.actualBonus])];
+    const realizedDistribution = Array(59).fill(0) as number[];
+    for (const number of realizedEvents) realizedDistribution[number - 1] += 1 / realizedEvents.length;
+    const expectedRfMae = fold.rfEventProbabilities.reduce(
+      (sum, value, index) => sum + Math.abs(value - realizedDistribution[index]),
+      0,
+    ) / 59;
+    assert.ok(Math.abs(fold.rfMeanAbsoluteError - expectedRfMae) < 1e-12);
     assert.equal(
       fold.selectedTicket.realizedHits,
-      fold.selectedTicket.numbers.filter((number) => fold.actualNumbers.includes(number)).length,
+      fold.selectedTicket.numbers.filter((number) =>
+        fold.actualNumbers.includes(number) || number === fold.actualBonus,
+      ).length,
     );
+    assert.equal(fold.selectedTicket.bonusHit, fold.selectedTicket.numbers.includes(fold.actualBonus!));
+    assert.equal(fold.selectedTicket.ticketKind, "ensemble");
     assert.equal(
       fold.selectedTicket.absoluteSumDifference,
       Math.abs(fold.selectedTicket.numbers.reduce((sum, number) => sum + number, 0) - fold.actualSum),
@@ -79,6 +95,9 @@ test("walk-forward metrics train only through each cutoff and score the next rea
   assert.equal(result.summary.deterministicRepeat.checkedFolds, 3);
   assert.equal(result.summary.deterministicRepeat.exactRepeatFolds, 3);
   assert.equal(result.summary.deterministicRepeat.agreementRate, 1);
+  assert.equal(result.folds[0].tickets.length, 10);
+  assert.equal(result.folds[0].tickets.filter((ticket) => ticket.ticketKind === "model").length, 7);
+  assert.equal(result.folds[0].tickets.filter((ticket) => ticket.ticketKind === "ensemble").length, 3);
   assert.equal(result.summary.hitDistribution.reduce((sum, entry) => sum + entry.foldCount, 0), 3);
   assert.doesNotThrow(() => api.walkForwardEvaluation.run.responses[200].parse(result));
 });

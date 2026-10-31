@@ -5,6 +5,8 @@ import { motion } from "framer-motion";
 interface FrequencyData {
   number: number;
   frequency: number;
+  winningFrequency: number;
+  bonusFrequency: number;
   lastDrawn: string | null;
 }
 
@@ -33,7 +35,7 @@ export function StatsChart({ data, isLoading }: StatsChartProps) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg">
           <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
-          Frequency Distribution
+          Event Frequency Distribution
         </CardTitle>
       </CardHeader>
       <CardContent>

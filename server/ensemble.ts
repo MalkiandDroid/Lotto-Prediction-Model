@@ -95,7 +95,7 @@ type DrawRole = ObservedDrawTransition["fromRole"];
 /**
  * Build only adjacent-draw, role-labelled transitions. Winning numbers are
  * treated as unordered sets; their source-array or sorted order is not draw
- * chronology. Bonus is a distinct post-winning role.
+ * chronology. Bonus remains separately labeled but is an equal draw event.
  */
 export function buildObservedDrawTransitions(draws: Draw[]): ObservedDrawTransition[] {
   const transitions: ObservedDrawTransition[] = [];
@@ -240,18 +240,6 @@ function normalizeScoreMap(scores: ScoreMap, totalMass: number): ScoreMap {
   return new Map([...scores.entries()].flatMap(([number, score]) =>
     score > 0 ? [[number, (score / positiveTotal) * totalMass] as [number, number]] : [],
   ));
-}
-
-function averageScoreMaps(scoreMaps: ScoreMap[], totalMass: number): ScoreMap {
-  const normalized = scoreMaps.map((scores) => normalizeScoreMap(scores, totalMass)).filter((scores) => scores.size);
-  if (!normalized.length) return new Map();
-  const combined = new Map<number, number>();
-  for (const scores of normalized) {
-    for (const [number, score] of scores) {
-      combined.set(number, (combined.get(number) ?? 0) + score / normalized.length);
-    }
-  }
-  return combined;
 }
 
 function addScoreMaps(target: ScoreMap, source: ScoreMap): void {
@@ -536,9 +524,8 @@ function euclideanDistance(a: number[], b: number[]): number {
 }
 
 /**
- * A dependency-free forest-style regressor. It uses the same draw-level feature
- * matrix as the uploaded RandomForestRegressor, with an ensemble of local
- * neighborhoods rather than requiring a Python runtime in the web server.
+ * A dependency-free weighted-neighbor estimator for the next draw's event
+ * distribution; each winning or bonus event contributes equal target mass.
  */
 function forestPrediction(features: Features[], targets: number[][], last: Features): number[] {
   const { scaled, means, deviations } = standardize(features);
@@ -566,7 +553,6 @@ function neuralPrediction(features: Features[], targets: number[][], last: Featu
   const scaledLast = last.map((value, index) => (value - means[index]) / deviations[index]);
   const inputSize = scaled[0]?.length ?? 0;
   const hiddenSize = 12;
-  const outputSize = PICKS;
   const classCount = N_MAX;
   const random = seededRandom(seed);
   const weights = Array.from({ length: inputSize }, () =>
@@ -769,34 +755,19 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
   const lastDrawRecord = chronological[chronological.length - 1];
   const lastBonus = bonusDraws[bonusDraws.length - 1][0] ?? null;
   const latestTransitions = buildObservedDrawTransitions(chronological);
-  const winnerToWinner = roleTransitions(latestTransitions, "winning", "winning");
-  const winnerToBonus = roleTransitions(latestTransitions, "winning", "bonus");
-  const bonusToWinner = roleTransitions(latestTransitions, "bonus", "winning");
-  const bonusToBonus = roleTransitions(latestTransitions, "bonus", "bonus");
-
-  // Each channel summarizes an adjacent-draw role relationship. Winner states
-  // are unordered; bonus transitions are kept in a separate role-specific
-  // sequence and are not mixed with arbitrary winning-number positions.
-  const markovWinningScores = averageScoreMaps([
-    markovCandidateScores(winnerToWinner, lastDraw),
-    ...(lastBonus === null ? [] : [markovCandidateScores(bonusToWinner, [lastBonus])]),
-  ], PICKS);
-  const markovBonusScores = averageScoreMaps([
-    markovCandidateScores(winnerToBonus, lastDraw),
-    ...(lastBonus === null ? [] : [markovCandidateScores(bonusToBonus, [lastBonus])]),
-  ], 1);
-  const markovScores = new Map(markovWinningScores);
-  addScoreMaps(markovScores, markovBonusScores);
+  const allEventTransitions = roleTransitions(latestTransitions);
+  const bonusTargetTransitions = roleTransitions(latestTransitions, undefined, "bonus");
+  const lastEvents = [...lastDraw, ...(lastBonus === null ? [] : [lastBonus])];
+  // Each prior and target outcome is an equal event. This only crosses draw
+  // boundaries; it never invents an order among a draw's winning numbers.
+  const markovScores = markovCandidateScores(allEventTransitions, lastEvents);
+  const markovBonusScores = markovCandidateScores(bonusTargetTransitions, lastEvents);
 
   const sums = computeSums(numberDraws);
   const keyLags = discoverKeyLags(eventSums);
   const sumScores = normalizeScoreMap(
-    sumTransitionCandidates(numberDraws, eventSums),
+    sumTransitionCandidates(eventDraws, eventSums),
     PICKS,
-  );
-  addScoreMaps(
-    sumScores,
-    normalizeScoreMap(sumTransitionCandidates(bonusDraws, eventSums), 1),
   );
   const hmm = hmmCandidateScores(eventDraws);
   const frequencyScores = new Map<number, number>();
@@ -814,21 +785,13 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     ...drawDateFeatures(draw.drawDate, index > 0 ? chronological[index - 1].drawDate : null),
     ...mutationFeatureRows[index].modelFeatures,
   ]);
-  const targets = numberDraws.slice(1);
+  const targets = eventDraws.slice(1).map(eventDistribution);
   const inputFeatures = features.slice(0, -1);
   const lastFeatures = features[features.length - 1];
-  const rfContinuousPrediction = forestPrediction(inputFeatures, targets, lastFeatures);
-  const nnContinuousPrediction = neuralPrediction(inputFeatures, targets, lastFeatures, 42);
-  const rfPrediction = sanitizePrediction(
-    rfContinuousPrediction,
-    seededRandom(42),
-  );
-  const nnPrediction = sanitizePrediction(
-    nnContinuousPrediction,
-    seededRandom(43),
-  );
-  const rfScores = new Map(rfPrediction.map((number) => [number, 1]));
-  const nnScores = new Map(nnPrediction.map((number) => [number, 1]));
+  const rfEventProbabilities = forestPrediction(inputFeatures, targets, lastFeatures);
+  const nnEventProbabilities = neuralPrediction(inputFeatures, targets, lastFeatures, 42);
+  const rfScores = probabilityScores(rfEventProbabilities);
+  const nnScores = probabilityScores(nnEventProbabilities);
   const digitMutationScores = normalizedDigitMutationScores(mutationFeatureRows[mutationFeatureRows.length - 1]);
   const componentModels: Array<{
     modelKey: Exclude<TicketModelKey, "ensemble">;
@@ -838,11 +801,17 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     { modelKey: "markov", modelLabel: "Markov", scores: markovScores },
     { modelKey: "hmm", modelLabel: "HMM", scores: hmm.scores },
     { modelKey: "sum", modelLabel: "Sum transitions", scores: sumScores },
-    { modelKey: "rf", modelLabel: "RF-style regressor", scores: rfScores },
+    { modelKey: "rf", modelLabel: "RF-style event estimator", scores: rfScores },
     { modelKey: "nn", modelLabel: "Neural network", scores: nnScores },
     { modelKey: "frequency", modelLabel: "Frequency", scores: frequencyScores },
     { modelKey: "digit-mutation", modelLabel: "Digit mutation", scores: digitMutationScores },
   ];
+  const modelTickets = new Map<TicketModelKey, ReturnType<typeof proposeTicket>>();
+  componentModels.forEach((model, modelIndex) => {
+    modelTickets.set(model.modelKey, proposeTicket(model.scores, 42 + (modelIndex + 1) * 104729));
+  });
+  const rfPrediction = modelTickets.get("rf")?.numbers ?? [];
+  const nnPrediction = modelTickets.get("nn")?.numbers ?? [];
 
   const combined = new Map<number, number>();
   addWeightedScores(combined, markovScores, ENSEMBLE_WEIGHTS.markov);
@@ -872,8 +841,8 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     nnPrediction,
     mutationTop: topNumbers(digitMutationScores, 12),
   };
-  const predictions: EnsemblePrediction[] = componentModels.map((model, modelIndex) => {
-    const ticket = proposeTicket(model.scores, 42 + (modelIndex + 1) * 104729);
+  const predictions: EnsemblePrediction[] = componentModels.map((model) => {
+    const ticket = modelTickets.get(model.modelKey)!;
     return {
       ticketKind: "model",
       modelKey: model.modelKey,
@@ -941,8 +910,8 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     hmmNextState: hmm.nextState,
     hmmSumBinEdges: hmm.sumBinEdges,
     lastEventSum: latestTotalEventSum,
-    rfContinuousPrediction,
-    nnContinuousPrediction,
+    rfEventProbabilities,
+    nnEventProbabilities,
     rfPrediction,
     nnPrediction,
   };

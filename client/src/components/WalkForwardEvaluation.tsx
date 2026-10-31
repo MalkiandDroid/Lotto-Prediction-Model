@@ -116,14 +116,14 @@ export function WalkForwardEvaluation() {
                 note="Predicted bin vs realized sum bin"
               />
               <Metric
-                label="RF-style MAE"
+                label="RF event MAE"
                 value={format(summary.rfMeanAbsoluteError, 2)}
-                note="Average number-value error"
+                note="59-number event distribution"
               />
               <Metric
-                label="NN MAE"
+                label="NN event MAE"
                 value={format(summary.nnMeanAbsoluteError, 2)}
-                note="Average number-value error"
+                note="59-number event distribution"
               />
               <Metric
                 label="RF / NN shared picks"
@@ -133,7 +133,7 @@ export function WalkForwardEvaluation() {
               <Metric
                 label="Selected ticket hits"
                 value={`${format(summary.selectedTicketMeanHits, 2)} / 6`}
-                note="Mean realized winning-number matches"
+                note={`Winners plus bonus; bonus-hit rate ${percent(summary.selectedTicketMeanBonusHits)}`}
               />
               <Metric
                 label="Ticket sum difference"
@@ -166,15 +166,19 @@ export function WalkForwardEvaluation() {
             <div className="space-y-2 rounded-lg border border-white/5 bg-background/20 p-3 text-xs leading-relaxed text-muted-foreground">
               <h3 className="font-semibold text-foreground">Metric definitions</h3>
               <p>
-                RF and NN MAE compare their unrounded six-position outputs with the sorted realized draw.
-                The app’s “RF” is a weighted-neighbor regressor, not a RandomForest library model.
-                HMM agreement compares the predicted next sum bin with the realized sum’s bin using
+                RF and NN MAE compare 59-number event-probability distributions with the realized six winners
+                and bonus, each weighted equally. “RF” is a weighted-neighbor estimator, not a RandomForest library model.
+                HMM agreement compares the predicted next total-event-sum bin with the realized sum’s bin using
                 cut-off-only bin edges.
               </p>
               <p>
-                Ticket metrics use the highest displayed-score ticket, matching the app’s selection rule.
-                Raw-score correlation compares candidate ticket scores and realized hit counts within each
-                fold; it is descriptive and not a probability calibration.
+                Tickets score one hit for each matching winning number or bonus number; a bonus match is not discounted.
+                The selected ticket is the highest relative-score ensemble ticket. Raw-score correlation uses the
+                three ensemble tickets only; it is descriptive and not a probability calibration.
+              </p>
+              <p>
+                Winning numbers are unordered events. The low-to-high display is only a set representation, not
+                a reconstructed draw sequence. A ticket still contains six picks, so its hit total is out of six.
               </p>
               <p className="flex items-start gap-1.5">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -216,7 +220,7 @@ export function WalkForwardEvaluation() {
                           {fold.trainingDrawCount} through {fold.trainingCutoffDate}
                         </TableCell>
                         <TableCell className="whitespace-nowrap font-mono text-xs">
-                          {fold.actualNumbers.join(" · ")}
+                          {fold.actualNumbers.join(" · ")}{fold.actualBonus === null ? "" : ` + bonus ${fold.actualBonus}`}
                         </TableCell>
                         <TableCell>{fold.markovJensenShannonBits.toFixed(3)}</TableCell>
                         <TableCell>
@@ -229,7 +233,9 @@ export function WalkForwardEvaluation() {
                         <TableCell className="whitespace-nowrap font-mono text-xs">
                           {fold.selectedTicket.numbers.join(" · ")}
                         </TableCell>
-                        <TableCell>{fold.selectedTicket.realizedHits}/6</TableCell>
+                        <TableCell>{fold.selectedTicket.realizedHits}/6
+                          {fold.selectedTicket.bonusHit ? " (bonus)" : ""}
+                        </TableCell>
                         <TableCell>{fold.selectedTicket.absoluteSumDifference}</TableCell>
                         <TableCell>
                           <Badge

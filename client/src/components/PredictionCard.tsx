@@ -9,12 +9,14 @@ type PredictionDetails = PredictionResponse[number]["details"];
 interface PredictionProps {
   numbers: number[];
   score: number;
+  modelLabel: string;
+  ticketKind: "model" | "ensemble";
   reasoning: string[];
   index: number;
   details: PredictionDetails;
 }
 
-export function PredictionCard({ numbers, score, reasoning, index, details }: PredictionProps) {
+export function PredictionCard({ numbers, score, modelLabel, ticketKind, reasoning, index, details }: PredictionProps) {
   // Sort numbers for display
   const sortedNumbers = [...numbers].sort((a, b) => a - b);
 
@@ -35,12 +37,14 @@ export function PredictionCard({ numbers, score, reasoning, index, details }: Pr
                 <BrainCircuit className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="font-display font-bold text-lg">Ensemble #{index + 1}</h4>
-                <p className="text-xs text-muted-foreground font-mono">Full ensemble pass</p>
+                <h4 className="font-display font-bold text-lg">{modelLabel}</h4>
+                <p className="text-xs text-muted-foreground font-mono">
+                  {ticketKind === "ensemble" ? "Combined model ticket" : "Independent model ticket"}
+                </p>
               </div>
             </div>
             <div className="flex flex-col items-end">
-              <span className="text-xs text-muted-foreground uppercase tracking-wider font-bold mb-1">Confidence</span>
+              <span className="text-xs text-muted-foreground uppercase tracking-wider font-bold mb-1">Relative score</span>
               <div className="flex items-center gap-1">
                 <span className="text-2xl font-bold text-accent font-display">{score}%</span>
                 <Sparkles className="w-4 h-4 text-accent" />
@@ -60,7 +64,7 @@ export function PredictionCard({ numbers, score, reasoning, index, details }: Pr
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Analysis Factors</p>
+            <p className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Analysis factors</p>
             <div className="flex flex-wrap gap-1.5">
               {reasoning.map((reason, i) => (
                 <Badge 
@@ -83,6 +87,12 @@ export function PredictionCard({ numbers, score, reasoning, index, details }: Pr
             </div>
             <div className="rounded-lg bg-background/30 p-2">
               <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                <GitBranch className="h-3 w-3 text-accent" /> Bonus transitions
+              </div>
+              <p className="truncate font-mono text-xs text-foreground">{details.bonusTransitionTop.slice(0, 3).join(" · ") || "—"}</p>
+            </div>
+            <div className="rounded-lg bg-background/30 p-2">
+              <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
                 <Braces className="h-3 w-3 text-accent" /> Mutation
               </div>
               <p className="truncate font-mono text-xs text-foreground">{details.mutationTop.slice(0, 3).join(" · ") || "—"}</p>
@@ -100,6 +110,10 @@ export function PredictionCard({ numbers, score, reasoning, index, details }: Pr
               <p className="font-mono text-xs text-foreground">{details.filterStatus === "passed" ? "7 / 7 pass" : "fallback"}</p>
             </div>
           </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Six picks are displayed low-to-high only. All six winners and the bonus are treated as draw events;
+            matching the bonus earns the same one-hit credit.
+          </p>
         </CardContent>
       </Card>
     </motion.div>
