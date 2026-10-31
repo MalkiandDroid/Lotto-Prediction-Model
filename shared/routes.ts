@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { insertDrawSchema, draws, predictions } from './schema';
+import { insertDrawSchema, draws, predictions, ticketReviews } from './schema';
+import {
+  HISTORICAL_METRIC_IDS,
+  STRUCTURAL_FLAG_IDS,
+  TICKET_MODEL_KEYS,
+} from "./ticket-review";
 
 const digitTokenSchema = z.object({
   drawIndex: z.number(),
@@ -230,29 +235,63 @@ const evaluatedTicketSchema = z.object({
   bonusHit: z.boolean(),
   realizedHits: z.number(),
   absoluteSumDifference: z.number(),
-  filterStatus: z.enum(["passed", "fallback"]),
+  structuralFlagCount: z.number(),
+  rareMetricCount: z.number(),
+  modelAgreementCount: z.number(),
+  activeFlagCount: z.number(),
 });
 
-const ticketFilterChecksSchema = z.array(z.object({
-  id: z.enum([
-    "run-under-five",
-    "not-one-decade",
-    "spread-over-nine",
-    "run-under-four",
-    "exclude-spread-seven-to-nine",
-    "last-digit-count",
-    "first-digit-count",
-  ]),
+const structuralFlagSchema = z.object({
+  id: z.enum(STRUCTURAL_FLAG_IDS),
   name: z.string(),
-  rule: z.string(),
-  measurement: z.string(),
-  passed: z.boolean(),
+  detail: z.string(),
+  affectedNumbers: z.array(z.number()),
   overlapNote: z.string().nullable(),
+});
+
+const historicalRaritySchema = z.array(z.object({
+  id: z.enum(HISTORICAL_METRIC_IDS),
+  label: z.string(),
+  candidateValue: z.number(),
+  occurrenceCount: z.number(),
+  sampleSize: z.number(),
+  empiricalRate: z.number().nullable(),
+  isRare: z.boolean(),
+  rareRateCutoff: z.number(),
+  minimumSampleSize: z.number(),
 }));
+
+const modelAgreementSchema = z.array(z.object({
+  relation: z.enum(["model-pair", "ensemble-alignment"]),
+  peerModelKey: z.enum(TICKET_MODEL_KEYS),
+  peerModelLabel: z.string(),
+  sharedNumbers: z.array(z.number()),
+  requiredSharedPicks: z.number(),
+}));
+
+const ticketReviewSchema = z.object({
+  id: z.number(),
+  runId: z.string(),
+  generatedAt: z.string(),
+  historyCutoffDate: z.string(),
+  modelKey: z.enum(TICKET_MODEL_KEYS),
+  modelLabel: z.string(),
+  ticketKind: z.enum(["model", "ensemble"]),
+  numbers: z.array(z.number()),
+  score: z.number(),
+  structuralFlags: z.array(structuralFlagSchema),
+  historicalRarity: historicalRaritySchema,
+  modelAgreement: modelAgreementSchema,
+  outcomeDrawDate: z.string().nullable(),
+  winningHits: z.number().nullable(),
+  bonusHit: z.boolean().nullable(),
+  totalEventHits: z.number().nullable(),
+  randomBaselineTailProbability: z.number().nullable(),
+});
 
 const walkForwardEvaluationSchema = z.object({
   protocol: z.object({
-    version: z.literal("ensemble-walk-forward-v1"),
+    version: z.literal("ensemble-walk-forward-v2"),
     label: z.literal("historical walk-forward; retrospective diagnostic, not prospective validation"),
     targetDefinition: z.literal("next chronological draw after the training cutoff"),
     markovDivergenceDefinition: z.string(),
@@ -276,8 +315,8 @@ const walkForwardEvaluationSchema = z.object({
     selectedTicketMeanHits: z.number().nullable(),
     selectedTicketMeanBonusHits: z.number().nullable(),
     selectedTicketMeanAbsoluteSumDifference: z.number().nullable(),
-    selectedTicketFilterPassRate: z.number().nullable(),
-    candidateTicketFilterPassRate: z.number().nullable(),
+    selectedTicketFlagRate: z.number().nullable(),
+    candidateTicketFlagRate: z.number().nullable(),
     selectedTicketMeanRawEnsembleScore: z.number().nullable(),
     meanRawScoreHitRankCorrelation: z.number().nullable(),
     deterministicRepeat: z.object({
@@ -440,9 +479,11 @@ export const api = {
             rfPrediction: z.array(z.number()),
             nnPrediction: z.array(z.number()),
             mutationTop: z.array(z.number()),
-            filterChecks: ticketFilterChecksSchema,
+            structuralFlags: z.array(structuralFlagSchema),
+            historicalRarity: historicalRaritySchema,
+            modelAgreement: modelAgreementSchema,
             rawScore: z.number(),
-            filterStatus: z.enum(["passed", "fallback"]),
+            searchFallback: z.boolean(),
           }),
         })),
       },
@@ -454,6 +495,15 @@ export const api = {
         200: z.array(z.custom<typeof predictions.$inferSelect>()),
       },
     }
+  },
+  ticketReviews: {
+    list: {
+      method: "GET" as const,
+      path: "/api/ticket-reviews" as const,
+      responses: {
+        200: z.array(ticketReviewSchema),
+      },
+    },
   }
 };
 
@@ -480,3 +530,4 @@ export type DigitMutationResponse = z.infer<typeof api.digitMutations.get.respon
 export type DigitPredecessorAuditResponse = z.infer<typeof api.digitMutations.predecessorAudit.responses[200]>;
 export type WalkForwardEvaluationResponse = z.infer<typeof api.walkForwardEvaluation.run.responses[200]>;
 export type PredictionResponse = z.infer<typeof api.predictions.generate.responses[200]>;
+export type TicketReviewResponse = z.infer<typeof api.ticketReviews.list.responses[200]>;

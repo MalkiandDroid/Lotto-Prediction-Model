@@ -1,6 +1,12 @@
-import { pgTable, text, serial, integer, boolean, timestamp, jsonb, date } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, boolean, timestamp, jsonb, date, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import type {
+  HistoricalRarityMetric,
+  ModelAgreement,
+  StructuralFlag,
+  TicketModelKey,
+} from "./ticket-review";
 
 // === TABLE DEFINITIONS ===
 
@@ -24,6 +30,27 @@ export const predictions = pgTable("predictions", {
   actualMatchCount: integer("actual_match_count").default(0), // For backtesting
 });
 
+// Append-only diagnostics for every model and ensemble ticket generated in a run.
+export const ticketReviews = pgTable("ticket_reviews", {
+  id: serial("id").primaryKey(),
+  runId: text("run_id").notNull(),
+  generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  historyCutoffDate: date("history_cutoff_date").notNull(),
+  modelKey: text("model_key").$type<TicketModelKey>().notNull(),
+  modelLabel: text("model_label").notNull(),
+  ticketKind: text("ticket_kind").$type<"model" | "ensemble">().notNull(),
+  numbers: integer("numbers").array().notNull(),
+  score: integer("score").notNull(),
+  structuralFlags: jsonb("structural_flags").$type<StructuralFlag[]>().notNull(),
+  historicalRarity: jsonb("historical_rarity").$type<HistoricalRarityMetric[]>().notNull(),
+  modelAgreement: jsonb("model_agreement").$type<ModelAgreement[]>().notNull(),
+  outcomeDrawDate: date("outcome_draw_date"),
+  winningHits: integer("winning_hits"),
+  bonusHit: boolean("bonus_hit"),
+  totalEventHits: integer("total_event_hits"),
+  randomBaselineTailProbability: doublePrecision("random_baseline_tail_probability"),
+});
+
 // === SCHEMAS ===
 
 export const insertDrawSchema = createInsertSchema(draws).omit({ id: true, createdAt: true });
@@ -36,6 +63,8 @@ export type InsertDraw = z.infer<typeof insertDrawSchema>;
 
 export type Prediction = typeof predictions.$inferSelect;
 export type InsertPrediction = z.infer<typeof insertPredictionSchema>;
+export type TicketReview = typeof ticketReviews.$inferSelect;
+export type InsertTicketReview = typeof ticketReviews.$inferInsert;
 
 // Stats types for the dashboard
 export interface NumberFrequency {

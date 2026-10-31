@@ -1,8 +1,18 @@
 import type { Draw } from "@shared/schema";
+import type {
+  HistoricalRarityMetric,
+  ModelAgreement,
+  StructuralFlag,
+  TicketModelKey,
+} from "@shared/ticket-review";
 import {
   buildDigitMutationFeatureRows,
   normalizedDigitMutationScores,
 } from "./digit-mutation-features";
+import {
+  analyzeTicketPatterns,
+  calculateModelAgreement,
+} from "./ticket-flags";
 
 const N_MAX = 59;
 const PICKS = 6;
@@ -24,31 +34,7 @@ export type KeyLag = {
   correlation: number;
 };
 
-export type TicketFilterCheck = {
-  id:
-    | "run-under-five"
-    | "not-one-decade"
-    | "spread-over-nine"
-    | "run-under-four"
-    | "exclude-spread-seven-to-nine"
-    | "last-digit-count"
-    | "first-digit-count";
-  name: string;
-  rule: string;
-  measurement: string;
-  passed: boolean;
-  overlapNote: string | null;
-};
-
-export type TicketModelKey =
-  | "markov"
-  | "hmm"
-  | "sum"
-  | "rf"
-  | "nn"
-  | "frequency"
-  | "digit-mutation"
-  | "ensemble";
+export type { TicketModelKey } from "@shared/ticket-review";
 
 export type EnsembleDetails = {
   modelName: string;
@@ -68,9 +54,11 @@ export type EnsembleDetails = {
   rfPrediction: number[];
   nnPrediction: number[];
   mutationTop: number[];
-  filterChecks: TicketFilterCheck[];
+  structuralFlags: StructuralFlag[];
+  historicalRarity: HistoricalRarityMetric[];
+  modelAgreement: ModelAgreement[];
   rawScore: number;
-  filterStatus: "passed" | "fallback";
+  searchFallback: boolean;
 };
 
 export type EnsemblePrediction = {
@@ -168,119 +156,6 @@ function countConsecutivePairs(sortedNumbers: number[]): number {
     if (sortedNumbers[i + 1] === sortedNumbers[i] + 1) count += 1;
   }
   return count;
-}
-
-function maxConsecutiveRun(sortedNumbers: number[]): number {
-  if (!sortedNumbers.length) return 0;
-  let best = 1;
-  let current = 1;
-  for (let i = 0; i < sortedNumbers.length - 1; i += 1) {
-    if (sortedNumbers[i + 1] === sortedNumbers[i] + 1) {
-      current += 1;
-      best = Math.max(best, current);
-    } else {
-      current = 1;
-    }
-  }
-  return best;
-}
-
-function allInSameDecade(sortedNumbers: number[]): boolean {
-  return new Set(sortedNumbers.map((number) => Math.floor((number - 1) / 10))).size === 1;
-}
-
-function maxGroupCount<T>(
-  values: T[],
-  keyFor: (value: T) => string,
-): { key: string; count: number } {
-  const counts = new Map<string, number>();
-  for (const value of values) {
-    const key = keyFor(value);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  let highestKey = "—";
-  let highestCount = 0;
-  for (const [key, count] of counts) {
-    if (count > highestCount) {
-      highestKey = key;
-      highestCount = count;
-    }
-  }
-  return { key: highestKey, count: highestCount };
-}
-
-function decadeLabel(bucket: number): string {
-  const first = bucket === 0 ? 1 : bucket * 10 + 1;
-  const last = Math.min(bucket === 0 ? 10 : first + 9, N_MAX);
-  return `${first}–${last}`;
-}
-
-export function evaluateTicketFilters(numbers: number[]): TicketFilterCheck[] {
-  const sorted = [...numbers].sort((a, b) => a - b);
-  const run = maxConsecutiveRun(sorted);
-  const spread = sorted.length ? sorted[sorted.length - 1] - sorted[0] : 0;
-  const decade = maxGroupCount(sorted, (number) => String(Math.floor((number - 1) / 10)));
-  const lastDigit = maxGroupCount(sorted, (number) => String(number % 10));
-  const firstDigit = maxGroupCount(sorted, (number) => String(number)[0]);
-
-  return [
-    {
-      id: "run-under-five",
-      name: "No run of 5+",
-      rule: "The longest consecutive run must be shorter than 5.",
-      measurement: `Longest run: ${run}`,
-      passed: run < 5,
-      overlapNote: "Redundant with rule 4, which rejects runs of 4 or more.",
-    },
-    {
-      id: "not-one-decade",
-      name: "Not all in one band",
-      rule: "Reject only when all 6 picks are in one current ten-number band (1–10, 11–20, …, 51–59).",
-      measurement: `Most in one band: ${decade.count}/6 in ${decadeLabel(Number(decade.key))}`,
-      passed: !allInSameDecade(sorted),
-      overlapNote: null,
-    },
-    {
-      id: "spread-over-nine",
-      name: "Spread greater than 9",
-      rule: "Highest pick minus lowest pick must be greater than 9.",
-      measurement: `Spread: ${spread}`,
-      passed: spread > 9,
-      overlapNote: null,
-    },
-    {
-      id: "run-under-four",
-      name: "No run of 4+",
-      rule: "The longest consecutive run must be shorter than 4.",
-      measurement: `Longest run: ${run}`,
-      passed: run < 4,
-      overlapNote: "This also covers rule 1, so rule 1 adds no separate restriction.",
-    },
-    {
-      id: "exclude-spread-seven-to-nine",
-      name: "No spread of 7–9",
-      rule: "Spread must not equal 7, 8, or 9.",
-      measurement: `Spread: ${spread}`,
-      passed: ![7, 8, 9].includes(spread),
-      overlapNote: "Redundant with rule 3, which rejects every spread of 9 or less.",
-    },
-    {
-      id: "last-digit-count",
-      name: "Limit repeated last digits",
-      rule: "Fewer than 5 picks may share the same last digit.",
-      measurement: `Largest group: ${lastDigit.count}/6 end in ${lastDigit.key}`,
-      passed: lastDigit.count < 5,
-      overlapNote: null,
-    },
-    {
-      id: "first-digit-count",
-      name: "Limit repeated first digits",
-      rule: "Fewer than 5 picks may share the same first digit.",
-      measurement: `Largest group: ${firstDigit.count}/6 start with ${firstDigit.key}`,
-      passed: firstDigit.count < 5,
-      overlapNote: null,
-    },
-  ];
 }
 
 function markovCandidateScores(transitions: Map<number, ScoreMap>, lastEvents: number[]): ScoreMap {
@@ -739,7 +614,7 @@ export function proposeTicket(
   seed: number,
   attempts = 1400,
   excludedSignatures: Set<string> = new Set(),
-): { numbers: number[]; rawScore: number; passed: boolean; filterChecks: TicketFilterCheck[] } {
+): { numbers: number[]; rawScore: number; usedFallback: boolean } {
   const random = seededRandom(seed);
   const ranked = topNumbers(scores, 30);
   const candidatePool = ranked.length >= PICKS
@@ -747,7 +622,6 @@ export function proposeTicket(
     : Array.from({ length: N_MAX }, (_, index) => index + 1);
   let best: number[] | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
-  let bestFilterChecks: TicketFilterCheck[] = [];
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const candidate = new Set<number>();
@@ -760,18 +634,15 @@ export function proposeTicket(
     }
     const numbers = [...candidate].sort((a, b) => a - b);
     if (excludedSignatures.has(numbers.join("-"))) continue;
-    const filterChecks = evaluateTicketFilters(numbers);
-    if (filterChecks.some((check) => !check.passed)) continue;
     const score = numbers.reduce((total, number) => total + (scores.get(number) ?? 0), 0);
     if (score > bestScore) {
       best = numbers;
       bestScore = score;
-      bestFilterChecks = filterChecks;
     }
   }
 
   if (best) {
-    return { numbers: best, rawScore: bestScore, passed: true, filterChecks: bestFilterChecks };
+    return { numbers: best, rawScore: bestScore, usedFallback: false };
   }
 
   let fallback = [...scores.entries()]
@@ -791,8 +662,7 @@ export function proposeTicket(
   return {
     numbers: fallback,
     rawScore: fallback.reduce((total, number) => total + (scores.get(number) ?? 0), 0),
-    passed: false,
-    filterChecks: evaluateTicketFilters(fallback),
+    usedFallback: true,
   };
 }
 
@@ -895,6 +765,16 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
   componentModels.forEach((model, modelIndex) => {
     modelTickets.set(model.modelKey, proposeTicket(model.scores, 42 + (modelIndex + 1) * 104729));
   });
+  const agreementInputs = componentModels.map((model) => ({
+    ticketKind: "model" as const,
+    modelKey: model.modelKey,
+    modelLabel: model.modelLabel,
+    numbers: modelTickets.get(model.modelKey)!.numbers,
+  }));
+  const componentAgreements = calculateModelAgreement(agreementInputs);
+  const agreementByModelKey = new Map(
+    componentModels.map((model, index) => [model.modelKey, componentAgreements[index]]),
+  );
   const rfPrediction = modelTickets.get("rf")?.numbers ?? [];
   const nnPrediction = modelTickets.get("nn")?.numbers ?? [];
 
@@ -928,6 +808,7 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
   };
   const predictions: EnsemblePrediction[] = componentModels.map((model) => {
     const ticket = modelTickets.get(model.modelKey)!;
+    const ticketPatterns = analyzeTicketPatterns(ticket.numbers, numberDraws);
     return {
       ticketKind: "model",
       modelKey: model.modelKey,
@@ -938,16 +819,18 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
         `Model-only ticket: ${model.modelLabel}`,
         `Bonus-aware data: ${lastBonus === null ? "bonus history has gaps" : `latest bonus ${lastBonus}; separate role history used`}`,
         "Six winners treated as an unordered set",
-        ticket.passed ? "7 filters: Passed" : "No eligible passing candidate found; fallback selected",
+        "Pattern findings are advisory; this ticket was not filtered",
       ],
       details: {
         modelName: model.modelLabel,
         modelKey: model.modelKey,
         ticketKind: "model",
         ...commonDetails,
-        filterChecks: ticket.filterChecks,
+        structuralFlags: ticketPatterns.structuralFlags,
+        historicalRarity: ticketPatterns.historicalRarity,
+        modelAgreement: agreementByModelKey.get(model.modelKey) ?? [],
         rawScore: Number(ticket.rawScore.toFixed(4)),
-        filterStatus: ticket.passed ? "passed" : "fallback",
+        searchFallback: ticket.usedFallback,
       },
     };
   });
@@ -965,10 +848,21 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
     const signature = ticket.numbers.join("-");
     ensembleSignatures.add(signature);
     const score = formatScore(ticket.rawScore, variantScores);
+    const ensembleLabel = `Ensemble #${variant + 1}`;
+    const agreementWithModels = calculateModelAgreement([
+      ...agreementInputs,
+      {
+        ticketKind: "ensemble" as const,
+        modelKey: "ensemble" as const,
+        modelLabel: ensembleLabel,
+        numbers: ticket.numbers,
+      },
+    ]);
+    const ticketPatterns = analyzeTicketPatterns(ticket.numbers, numberDraws);
     predictions.push({
       ticketKind: "ensemble",
       modelKey: "ensemble",
-      modelLabel: `Ensemble #${variant + 1}`,
+      modelLabel: ensembleLabel,
       numbers: ticket.numbers,
       score,
       reasoning: [
@@ -977,16 +871,18 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
         `HMM sum state: ${hmm.nextState}`,
         `RF + NN shared picks: ${consensus}/6`,
         `Bonus stream: ${topNumbers(markovBonusScores, 3).join(", ") || "no bonus transitions yet"}`,
-        ticket.passed ? "7 filters: Passed" : "No eligible passing candidate found; fallback selected",
+        "Pattern findings are advisory; this ticket was not filtered",
       ],
       details: {
         modelName: overallModelName,
         modelKey: "ensemble",
         ticketKind: "ensemble",
         ...commonDetails,
-        filterChecks: ticket.filterChecks,
+        structuralFlags: ticketPatterns.structuralFlags,
+        historicalRarity: ticketPatterns.historicalRarity,
+        modelAgreement: agreementWithModels[agreementWithModels.length - 1] ?? [],
         rawScore: Number(ticket.rawScore.toFixed(4)),
-        filterStatus: ticket.passed ? "passed" : "fallback",
+        searchFallback: ticket.usedFallback,
       },
     });
   }

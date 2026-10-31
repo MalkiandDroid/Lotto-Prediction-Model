@@ -28,7 +28,10 @@ export type EvaluatedTicket = {
   bonusHit: boolean;
   realizedHits: number;
   absoluteSumDifference: number;
-  filterStatus: "passed" | "fallback";
+  structuralFlagCount: number;
+  rareMetricCount: number;
+  modelAgreementCount: number;
+  activeFlagCount: number;
 };
 
 export type WalkForwardFold = {
@@ -55,7 +58,7 @@ export type WalkForwardFold = {
 
 export type WalkForwardEvaluation = {
   protocol: {
-    version: "ensemble-walk-forward-v1";
+    version: "ensemble-walk-forward-v2";
     label: "historical walk-forward; retrospective diagnostic, not prospective validation";
     targetDefinition: "next chronological draw after the training cutoff";
     markovDivergenceDefinition: "Jensen–Shannon divergence in bits between the normalized Markov event distribution and the realized draw's equal-weight winner and bonus events";
@@ -79,8 +82,8 @@ export type WalkForwardEvaluation = {
     selectedTicketMeanHits: number | null;
     selectedTicketMeanBonusHits: number | null;
     selectedTicketMeanAbsoluteSumDifference: number | null;
-    selectedTicketFilterPassRate: number | null;
-    candidateTicketFilterPassRate: number | null;
+    selectedTicketFlagRate: number | null;
+    candidateTicketFlagRate: number | null;
     selectedTicketMeanRawEnsembleScore: number | null;
     meanRawScoreHitRankCorrelation: number | null;
     deterministicRepeat: {
@@ -181,7 +184,9 @@ function forecastFingerprint(forecast: EnsembleForecast): string {
       numbers,
       score,
       rawScore: details.rawScore,
-      filterStatus: details.filterStatus,
+      structuralFlags: details.structuralFlags,
+      historicalRarity: details.historicalRarity,
+      modelAgreement: details.modelAgreement,
     })),
     markovProbabilityByNumber: forecast.markovProbabilityByNumber,
     hmmNextState: forecast.hmmNextState,
@@ -218,7 +223,12 @@ function makeTicketMetrics(
       absoluteSumDifference: Math.abs(
         prediction.numbers.reduce((sum, number) => sum + number, 0) - actualSum,
       ),
-      filterStatus: prediction.details.filterStatus,
+      structuralFlagCount: prediction.details.structuralFlags.length,
+      rareMetricCount: prediction.details.historicalRarity.filter((metric) => metric.isRare).length,
+      modelAgreementCount: prediction.details.modelAgreement.length,
+      activeFlagCount: prediction.details.structuralFlags.length
+        + prediction.details.historicalRarity.filter((metric) => metric.isRare).length
+        + prediction.details.modelAgreement.length,
     };
   });
 }
@@ -326,8 +336,8 @@ export function evaluateEnsembleWalkForward(
     hits,
     foldCount: selectedTickets.filter((ticket) => ticket.realizedHits === hits).length,
   }));
-  const selectedPassCount = selectedTickets.filter((ticket) => ticket.filterStatus === "passed").length;
-  const candidatePassCount = allTickets.filter((ticket) => ticket.filterStatus === "passed").length;
+  const selectedFlaggedCount = selectedTickets.filter((ticket) => ticket.activeFlagCount > 0).length;
+  const candidateFlaggedCount = allTickets.filter((ticket) => ticket.activeFlagCount > 0).length;
   const scoreCorrelations = folds.flatMap((fold) =>
     fold.rawScoreHitRankCorrelation === null ? [] : [fold.rawScoreHitRankCorrelation],
   );
@@ -358,8 +368,8 @@ export function evaluateEnsembleWalkForward(
       selectedTicketMeanAbsoluteSumDifference: average(
         selectedTickets.map((ticket) => ticket.absoluteSumDifference),
       ),
-      selectedTicketFilterPassRate: foldCount ? selectedPassCount / foldCount : null,
-      candidateTicketFilterPassRate: allTickets.length ? candidatePassCount / allTickets.length : null,
+      selectedTicketFlagRate: foldCount ? selectedFlaggedCount / foldCount : null,
+      candidateTicketFlagRate: allTickets.length ? candidateFlaggedCount / allTickets.length : null,
       selectedTicketMeanRawEnsembleScore: average(
         selectedTickets.map((ticket) => ticket.rawEnsembleScore),
       ),
