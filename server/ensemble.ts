@@ -705,7 +705,7 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
         `Markov lead: ${topNumbers(markovScores, 3).join(", ") || "n/a"}`,
         `Digit mutation lead: ${topNumbers(digitMutationScores, 3).join(", ") || "n/a"}`,
         `HMM sum state: ${hmm.nextState}`,
-        `RF + NN consensus: ${consensus}/6`,
+        `RF + NN shared picks: ${consensus}/6`,
         ticket.passed ? "7 filters: Passed" : "7 filters: Fallback",
       ],
       details: {

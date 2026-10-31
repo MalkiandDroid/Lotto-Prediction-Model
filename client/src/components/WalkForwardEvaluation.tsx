@@ -143,12 +143,17 @@ export function WalkForwardEvaluation() {
               <Metric
                 label="Filter pass rate"
                 value={percent(summary.selectedTicketFilterPassRate)}
-                note="Served ticket; fallback is separate"
+                note={`Selected ticket; candidates ${percent(summary.candidateTicketFilterPassRate)}`}
+              />
+              <Metric
+                label="Selected raw score"
+                value={format(summary.selectedTicketMeanRawEnsembleScore, 2)}
+                note="Mean sum of component scores"
               />
               <Metric
                 label="Raw score vs hits"
                 value={formatCorrelation(summary.meanRawScoreHitRankCorrelation)}
-                note="Mean within-fold Spearman rank correlation"
+                note="Within-fold Spearman rank correlation"
               />
               <Metric
                 label="Deterministic replay"

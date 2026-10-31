@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { api } from "../shared/routes.ts";
 import type { Draw } from "../shared/schema.ts";
 import {
   evaluateEnsembleWalkForward,
@@ -48,6 +49,8 @@ test("walk-forward metrics train only through each cutoff and score the next rea
     assert.equal(fold.actualSum, target.winningNumbers.reduce((sum, number) => sum + number, 0));
     assert.ok(fold.markovJensenShannonBits >= 0 && fold.markovJensenShannonBits <= 1);
     assert.equal(fold.hmmStateAgreed, fold.hmmPredictedState === fold.hmmRealizedState);
+    assert.ok(fold.rfContinuousPrediction.every((value) => Number.isFinite(value) && value >= 1 && value <= 59));
+    assert.ok(fold.nnContinuousPrediction.every((value) => Number.isFinite(value) && value >= 1 && value <= 59));
     assert.equal(
       fold.rfMeanAbsoluteError,
       fold.rfContinuousPrediction.reduce(
@@ -77,6 +80,7 @@ test("walk-forward metrics train only through each cutoff and score the next rea
   assert.equal(result.summary.deterministicRepeat.exactRepeatFolds, 3);
   assert.equal(result.summary.deterministicRepeat.agreementRate, 1);
   assert.equal(result.summary.hitDistribution.reduce((sum, entry) => sum + entry.foldCount, 0), 3);
+  assert.doesNotThrow(() => api.walkForwardEvaluation.run.responses[200].parse(result));
 });
 
 test("future draws cannot alter forecasts for already evaluated cutoffs", () => {
