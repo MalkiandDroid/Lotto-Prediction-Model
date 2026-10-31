@@ -219,6 +219,76 @@ const predecessorAuditSchema = z.object({
   interpretationWarnings: z.array(z.string()),
 });
 
+const evaluatedTicketSchema = z.object({
+  numbers: z.array(z.number()),
+  ensembleScore: z.number(),
+  rawEnsembleScore: z.number(),
+  realizedHits: z.number(),
+  absoluteSumDifference: z.number(),
+  filterStatus: z.enum(["passed", "fallback"]),
+});
+
+const walkForwardEvaluationSchema = z.object({
+  protocol: z.object({
+    version: z.literal("ensemble-walk-forward-v1"),
+    label: z.literal("historical walk-forward; retrospective diagnostic, not prospective validation"),
+    targetDefinition: z.literal("next chronological draw after the training cutoff"),
+    markovDivergenceDefinition: z.string(),
+    rfDefinition: z.string(),
+    nnDefinition: z.string(),
+    seed: z.number(),
+  }),
+  status: z.enum(["complete", "insufficient-history"]),
+  reason: z.string().nullable(),
+  drawsAvailable: z.number(),
+  requestedFolds: z.number(),
+  warmupDraws: z.number(),
+  summary: z.object({
+    folds: z.number(),
+    meanMarkovJensenShannonBits: z.number().nullable(),
+    hmmStateAgreementCount: z.number(),
+    hmmStateAgreementRate: z.number().nullable(),
+    rfMeanAbsoluteError: z.number().nullable(),
+    nnMeanAbsoluteError: z.number().nullable(),
+    rfNnMeanSharedNumbers: z.number().nullable(),
+    selectedTicketMeanHits: z.number().nullable(),
+    selectedTicketMeanAbsoluteSumDifference: z.number().nullable(),
+    selectedTicketFilterPassRate: z.number().nullable(),
+    candidateTicketFilterPassRate: z.number().nullable(),
+    selectedTicketMeanRawEnsembleScore: z.number().nullable(),
+    meanRawScoreHitRankCorrelation: z.number().nullable(),
+    deterministicRepeat: z.object({
+      checkedFolds: z.number(),
+      exactRepeatFolds: z.number(),
+      agreementRate: z.number().nullable(),
+      scope: z.literal("most recent evaluated folds, up to three"),
+    }),
+    hitDistribution: z.array(z.object({
+      hits: z.number(),
+      foldCount: z.number(),
+    })),
+  }),
+  folds: z.array(z.object({
+    trainingDrawCount: z.number(),
+    trainingCutoffDate: z.string(),
+    targetDrawDate: z.string(),
+    actualNumbers: z.array(z.number()),
+    actualSum: z.number(),
+    markovJensenShannonBits: z.number(),
+    hmmPredictedState: z.number(),
+    hmmRealizedState: z.number(),
+    hmmStateAgreed: z.boolean(),
+    rfContinuousPrediction: z.array(z.number()),
+    rfMeanAbsoluteError: z.number(),
+    nnContinuousPrediction: z.array(z.number()),
+    nnMeanAbsoluteError: z.number(),
+    rfNnSharedNumberCount: z.number(),
+    tickets: z.array(evaluatedTicketSchema),
+    selectedTicket: evaluatedTicketSchema,
+    rawScoreHitRankCorrelation: z.number().nullable(),
+  })),
+});
+
 // ============================================
 // SHARED ERROR SCHEMAS
 // ============================================
@@ -295,6 +365,20 @@ export const api = {
       },
     },
   },
+  walkForwardEvaluation: {
+    run: {
+      method: "GET" as const,
+      path: "/api/evaluations/walk-forward" as const,
+      input: z.object({
+        folds: z.coerce.number().int().min(1).max(60).default(12),
+      }),
+      responses: {
+        200: walkForwardEvaluationSchema,
+        400: z.object({ message: z.string() }),
+        500: z.object({ message: z.string() }),
+      },
+    },
+  },
   predictions: {
     generate: {
       method: 'POST' as const,
@@ -358,4 +442,5 @@ export function buildUrl(path: string, params?: Record<string, string | number>)
 export type DrawResponse = z.infer<typeof api.draws.list.responses[200]>;
 export type DigitMutationResponse = z.infer<typeof api.digitMutations.get.responses[200]>;
 export type DigitPredecessorAuditResponse = z.infer<typeof api.digitMutations.predecessorAudit.responses[200]>;
+export type WalkForwardEvaluationResponse = z.infer<typeof api.walkForwardEvaluation.run.responses[200]>;
 export type PredictionResponse = z.infer<typeof api.predictions.generate.responses[200]>;

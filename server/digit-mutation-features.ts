@@ -1,5 +1,4 @@
 import {
-  classifyHistoricalSumRegimes,
   compareDigitPatterns,
   generateMutationCandidates,
   getFixedWidthWindows,
@@ -69,6 +68,19 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function expandingSumRegimes(rawChronologicalDraws: number[][]): Regime[] {
+  const sums = rawChronologicalDraws.map((draw) => draw.reduce((total, number) => total + number, 0));
+  return sums.map((sum, index) => {
+    const historical = sums.slice(0, index).sort((a, b) => a - b);
+    if (historical.length < 6) return "middle";
+    const lower = historical[Math.floor((historical.length - 1) / 3)];
+    const upper = historical[Math.floor(((historical.length - 1) * 2) / 3)];
+    if (sum < lower) return "low";
+    if (sum > upper) return "high";
+    return "middle";
+  });
+}
+
 /** Build audit-derived features using only observations known at each row's cutoff. */
 export function buildDigitMutationFeatureRows(
   rawChronologicalDraws: number[][],
@@ -87,7 +99,7 @@ export function buildDigitMutationFeatureRows(
     low: emptyCounts(), middle: emptyCounts(), high: emptyCounts(),
   };
   const random = seededRandomGenerator(MUTATION_AUDIT_RANDOM_SEED);
-  const historicalRegimes = classifyHistoricalSumRegimes(rawChronologicalDraws);
+  const historicalRegimes = expandingSumRegimes(rawChronologicalDraws);
   const featureRows: DigitMutationFeatureRow[] = [];
   let completedWalkForwardFolds = 0;
   const recentMutationLabTransitions: number[][] = [];

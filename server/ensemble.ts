@@ -48,6 +48,17 @@ export type EnsemblePrediction = {
   details: EnsembleDetails;
 };
 
+export type EnsembleForecast = {
+  predictions: EnsemblePrediction[];
+  markovProbabilityByNumber: number[];
+  hmmNextState: number;
+  hmmSumBinEdges: number[];
+  rfContinuousPrediction: number[];
+  nnContinuousPrediction: number[];
+  rfPrediction: number[];
+  nnPrediction: number[];
+};
+
 type ScoreMap = Map<number, number>;
 type Features = number[];
 
@@ -257,7 +268,7 @@ function makeSumBins(sums: number[], binCount = 12): number[] {
   return Array.from({ length: 8 }, (_, index) => min + width * index);
 }
 
-function sumToBin(sum: number, edges: number[]): number {
+export function sumToBin(sum: number, edges: number[]): number {
   let bin = 0;
   for (let index = 1; index < edges.length; index += 1) {
     if (sum >= edges[index]) bin = index;
@@ -357,6 +368,7 @@ function hmmCandidateScores(draws: number[][], binCount = 12, topN = 25) {
         .slice(0, topN),
     ),
     nextState,
+    sumBinEdges: edges,
   };
 }
 
@@ -452,60 +464,82 @@ function neuralPrediction(features: Features[], targets: number[][], last: Featu
   const outputSize = PICKS;
   const random = seededRandom(seed);
   const weights = Array.from({ length: inputSize }, () =>
-    Array.from({ length: hiddenSize }, () => (random() - 0.5) * 0.18),
+    Array.from({ length: hiddenSize }, () =>
+      (random() - 0.5) * 2 * Math.sqrt(2 / Math.max(1, inputSize)),
+    ),
   );
-  const hiddenBias = Array(hiddenSize).fill(0);
+  const hiddenBias = Array(hiddenSize).fill(0) as number[];
   const outputWeights = Array.from({ length: hiddenSize }, () =>
-    Array.from({ length: outputSize }, () => (random() - 0.5) * 0.18),
+    Array.from({ length: outputSize }, () =>
+      (random() - 0.5) * 2 * Math.sqrt(1 / hiddenSize),
+    ),
   );
-  const outputBias = Array(outputSize).fill(30);
-  const learningRate = 0.0004;
+  const outputBias = Array(outputSize).fill(0.5) as number[];
+  const normalizedTargets = targets.map((target) =>
+    target.map((value) => (value - 1) / (N_MAX - 1)),
+  );
+  const learningRate = 0.001;
+  const weightDecay = 0.00002;
 
   const forward = (input: number[]) => {
-    const hidden = hiddenBias.map((bias, hiddenIndex) =>
-      Math.max(
+    const preActivation = hiddenBias.map((bias, hiddenIndex) =>
+      bias + input.reduce(
+        (sum, value, inputIndex) => sum + value * weights[inputIndex][hiddenIndex],
         0,
-        bias + input.reduce((sum, value, inputIndex) => sum + value * weights[inputIndex][hiddenIndex], 0),
       ),
     );
-    const output = outputBias.map((bias, outputIndex) => {
-      const raw = bias + hidden.reduce(
+    const hidden = preActivation.map((value) => Math.max(0, value));
+    const output = outputBias.map((bias, outputIndex) =>
+      bias + hidden.reduce(
         (sum, value, hiddenIndex) => sum + value * outputWeights[hiddenIndex][outputIndex],
         0,
-      );
-      return Number.isFinite(raw) ? raw : 30;
-    });
-    return { hidden, output };
+      ),
+    );
+    return { preActivation, hidden, output };
   };
 
   for (let epoch = 0; epoch < 32; epoch += 1) {
     for (let rowIndex = 0; rowIndex < scaled.length; rowIndex += 1) {
-      const { hidden, output } = forward(scaled[rowIndex]);
-      const outputError = output.map((value, column) =>
-        clamp(clamp(value, 1, N_MAX) - targets[rowIndex][column], -10, 10),
+      const { preActivation, hidden, output } = forward(scaled[rowIndex]);
+      const outputGradient = output.map((value, column) =>
+        clamp((2 * (value - normalizedTargets[rowIndex][column])) / outputSize, -1, 1),
       );
+      const hiddenGradient = hidden.map((value, hiddenIndex) => {
+        if (preActivation[hiddenIndex] <= 0) return 0;
+        const gradient = outputGradient.reduce(
+          (sum, outputValue, outputIndex) =>
+            sum + outputValue * outputWeights[hiddenIndex][outputIndex],
+          0,
+        );
+        return clamp(gradient, -1, 1);
+      });
+
       for (let column = 0; column < outputSize; column += 1) {
-        outputBias[column] -= learningRate * outputError[column];
+        outputBias[column] -= learningRate * outputGradient[column];
         for (let hiddenIndex = 0; hiddenIndex < hiddenSize; hiddenIndex += 1) {
-          outputWeights[hiddenIndex][column] -= learningRate * outputError[column] * hidden[hiddenIndex];
+          outputWeights[hiddenIndex][column] -= learningRate * (
+            outputGradient[column] * hidden[hiddenIndex] +
+            weightDecay * outputWeights[hiddenIndex][column]
+          );
         }
       }
       for (let hiddenIndex = 0; hiddenIndex < hiddenSize; hiddenIndex += 1) {
-        if (hidden[hiddenIndex] <= 0) continue;
-        const gradient = outputError.reduce(
-          (sum, error, column) => sum + error * outputWeights[hiddenIndex][column],
-          0,
-        );
-        hiddenBias[hiddenIndex] -= learningRate * gradient;
+        if (preActivation[hiddenIndex] <= 0) continue;
+        hiddenBias[hiddenIndex] -= learningRate * hiddenGradient[hiddenIndex];
         for (let inputIndex = 0; inputIndex < inputSize; inputIndex += 1) {
-          weights[inputIndex][hiddenIndex] -= learningRate * gradient * scaled[rowIndex][inputIndex];
+          weights[inputIndex][hiddenIndex] -= learningRate * (
+            hiddenGradient[hiddenIndex] * scaled[rowIndex][inputIndex] +
+            weightDecay * weights[inputIndex][hiddenIndex]
+          );
         }
       }
     }
   }
 
   return forward(scaledLast).output.map((value, column) =>
-    Number.isFinite(value) ? value : mean(targets.map((target) => target[column])),
+    Number.isFinite(value)
+      ? 1 + clamp(value, 0, 1) * (N_MAX - 1)
+      : mean(targets.map((target) => target[column])),
   );
 }
 
@@ -583,7 +617,15 @@ function formatScore(rawScore: number, scores: ScoreMap): number {
   return Math.round(clamp(65 + (rawScore / ceiling) * 25, 0, 90));
 }
 
-export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[] {
+function probabilityVector(scores: ScoreMap): number[] {
+  const total = [...scores.values()].reduce((sum, score) => sum + Math.max(0, score), 0);
+  if (!total) return Array(N_MAX).fill(1 / N_MAX) as number[];
+  return Array.from({ length: N_MAX }, (_, index) =>
+    Math.max(0, scores.get(index + 1) ?? 0) / total,
+  );
+}
+
+export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
   if (draws.length < 10) {
     throw new Error("Not enough data to generate predictions. Please Sync first.");
   }
@@ -615,12 +657,14 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
   const targets = numberDraws.slice(1);
   const inputFeatures = features.slice(0, -1);
   const lastFeatures = features[features.length - 1];
+  const rfContinuousPrediction = forestPrediction(inputFeatures, targets, lastFeatures);
+  const nnContinuousPrediction = neuralPrediction(inputFeatures, targets, lastFeatures, 42);
   const rfPrediction = sanitizePrediction(
-    forestPrediction(inputFeatures, targets, lastFeatures),
+    rfContinuousPrediction,
     seededRandom(42),
   );
   const nnPrediction = sanitizePrediction(
-    neuralPrediction(inputFeatures, targets, lastFeatures, 42),
+    nnContinuousPrediction,
     seededRandom(43),
   );
   const digitMutationScores = normalizedDigitMutationScores(mutationFeatureRows[mutationFeatureRows.length - 1]);
@@ -683,5 +727,18 @@ export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[]
     });
   }
 
-  return predictions;
+  return {
+    predictions,
+    markovProbabilityByNumber: probabilityVector(markovScores),
+    hmmNextState: hmm.nextState,
+    hmmSumBinEdges: hmm.sumBinEdges,
+    rfContinuousPrediction,
+    nnContinuousPrediction,
+    rfPrediction,
+    nnPrediction,
+  };
+}
+
+export function generateEnsemblePredictions(draws: Draw[]): EnsemblePrediction[] {
+  return generateEnsembleForecast(draws).predictions;
 }

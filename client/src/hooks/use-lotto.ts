@@ -1,6 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl } from "@shared/routes";
-import type { DigitPredecessorAuditResponse, DrawResponse, PredictionResponse } from "@shared/routes";
+import type {
+  DigitPredecessorAuditResponse,
+  DrawResponse,
+  PredictionResponse,
+  WalkForwardEvaluationResponse,
+} from "@shared/routes";
 
 // ============================================
 // DATA HOOKS
@@ -51,6 +56,25 @@ export function useDigitPredecessorAudit(targetNumber: number) {
       if (!res.ok) throw new Error("Failed to fetch predecessor audit");
       return api.digitMutations.predecessorAudit.responses[200].parse(await res.json());
     },
+  });
+}
+
+export function useWalkForwardEvaluation(folds: number) {
+  return useQuery<WalkForwardEvaluationResponse>({
+    queryKey: [api.walkForwardEvaluation.run.path, folds],
+    queryFn: async () => {
+      const params = new URLSearchParams({ folds: String(folds) });
+      const response = await fetch(`${api.walkForwardEvaluation.run.path}?${params}`, {
+        credentials: "include",
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message ?? "Walk-forward evaluation failed.");
+      }
+      return api.walkForwardEvaluation.run.responses[200].parse(await response.json());
+    },
+    enabled: false,
+    retry: false,
   });
 }
 

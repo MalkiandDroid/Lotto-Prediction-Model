@@ -68,6 +68,19 @@ test("walk-forward comparison features are expanding, deterministic, and exclude
   assert.deepEqual(first[31], futureChanged[31]);
 });
 
+test("historical sum regimes are cutoff-safe when later draw sums change", () => {
+  const chronological = Array.from({ length: 24 }, (_, index) => generatedDraw(index));
+  const changedFuture = chronological.map((draw) => [...draw]);
+  for (let index = 14; index < changedFuture.length; index += 1) {
+    changedFuture[index] = generatedDraw(index + 203);
+  }
+
+  const originalRows = buildDigitMutationFeatureRows(chronological);
+  const changedRows = buildDigitMutationFeatureRows(changedFuture);
+
+  assert.deepEqual(originalRows[13], changedRows[13]);
+});
+
 test("ensemble predictions expose and deterministically use a separate mutation vote", () => {
   const chronological = Array.from({ length: 36 }, (_, index) => generatedDraw(index));
   const newestFirst: Draw[] = chronological.map((winningNumbers, index) => ({

@@ -5,6 +5,7 @@ import { api } from "@shared/routes";
 import { generateEnsemblePredictions } from "./ensemble";
 import { analyzeDigitMutations } from "./digit-mutation";
 import { analyzeDigitPredecessors } from "./digit-predecessor-audit";
+import { evaluateEnsembleWalkForward } from "./walk-forward-evaluation";
 
 function parseWinningNumbers(s: string): number[] {
   return s.trim().split(/\s+/).map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
@@ -122,6 +123,25 @@ export async function registerRoutes(
       chainDepth: query.chainDepth,
     });
     res.json(diagnostics);
+  });
+
+  app.get(api.walkForwardEvaluation.run.path, async (req, res) => {
+    const parsed = api.walkForwardEvaluation.run.input.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: "folds must be an integer from 1 to 60." });
+    }
+
+    try {
+      const history = await storage.getDraws(5000);
+      const chronological = [...history].reverse();
+      const result = evaluateEnsembleWalkForward(chronological, {
+        folds: parsed.data.folds,
+      });
+      return res.json(api.walkForwardEvaluation.run.responses[200].parse(result));
+    } catch (error) {
+      console.error("Walk-forward evaluation error:", error);
+      return res.status(500).json({ message: "Walk-forward evaluation failed." });
+    }
   });
 
   app.post(api.predictions.generate.path, async (req, res) => {

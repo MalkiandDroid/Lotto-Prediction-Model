@@ -19,6 +19,7 @@ import { HeatmapGrid } from "@/components/HeatmapGrid";
 import { PredictionCard } from "@/components/PredictionCard";
 import { DigitMutationDiagnostics } from "@/components/DigitMutationDiagnostics";
 import { DigitPredecessorAudit } from "@/components/DigitPredecessorAudit";
+import { WalkForwardEvaluation } from "@/components/WalkForwardEvaluation";
 import { Separator } from "@/components/ui/separator";
 
 export default function Home() {
@@ -166,6 +167,8 @@ export default function Home() {
             isLoading={predecessorAuditLoading}
             error={predecessorAuditError instanceof Error ? predecessorAuditError.message : undefined}
           />
+
+          <WalkForwardEvaluation />
 
           <Separator className="bg-border/50" />
 
