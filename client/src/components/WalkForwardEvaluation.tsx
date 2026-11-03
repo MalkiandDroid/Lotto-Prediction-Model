@@ -141,11 +141,6 @@ export function WalkForwardEvaluation() {
                 note="Mean absolute sum gap"
               />
               <Metric
-                label="Pattern flag rate"
-                value={percent(summary.selectedTicketFlagRate)}
-                note={`Selected ticket; all tickets ${percent(summary.candidateTicketFlagRate)}`}
-              />
-              <Metric
                 label="Selected raw score"
                 value={format(summary.selectedTicketMeanRawEnsembleScore, 2)}
                 note="Mean sum of component scores"
@@ -208,7 +203,6 @@ export function WalkForwardEvaluation() {
                       <TableHead>Selected ticket</TableHead>
                       <TableHead>Hits</TableHead>
                       <TableHead>Sum gap</TableHead>
-                      <TableHead>Review flags</TableHead>
                       <TableHead>Raw score</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -237,16 +231,6 @@ export function WalkForwardEvaluation() {
                           {fold.selectedTicket.bonusHit ? " (bonus)" : ""}
                         </TableCell>
                         <TableCell>{fold.selectedTicket.absoluteSumDifference}</TableCell>
-                        <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={fold.selectedTicket.activeFlagCount === 0
-                              ? "border-emerald-500/30 text-emerald-300"
-                              : "border-amber-500/30 text-amber-200"}
-                          >
-                            {fold.selectedTicket.activeFlagCount} signal{fold.selectedTicket.activeFlagCount === 1 ? "" : "s"}
-                          </Badge>
-                        </TableCell>
                         <TableCell>{fold.selectedTicket.rawEnsembleScore.toFixed(2)}</TableCell>
                       </TableRow>
                     ))}

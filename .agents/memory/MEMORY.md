@@ -1,3 +1,3 @@
 - [Leakage-safe mutation signals](mutation-feature-cutoffs.md) — recompute audit-derived model inputs at each historical cutoff; never train from full-history summaries.
 - [Draw event ordering](draw-event-ordering.md) — winning numbers are an unordered set; bonus is an equal peer event, while ascending order is presentation only.
-- [Advisory ticket pattern flags](ticket-pattern-flags.md) — rare structures and three-pick model overlap create review signals, never hard prediction filters.
+- [Prediction filtering scope](ticket-pattern-flags.md) — keep model tickets unconstrained; structural patterns must not reject picks or alter prediction scores.

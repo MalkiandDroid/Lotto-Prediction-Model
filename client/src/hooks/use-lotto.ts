@@ -4,7 +4,6 @@ import type {
   DigitPredecessorAuditResponse,
   DrawResponse,
   PredictionResponse,
-  TicketReviewResponse,
   WalkForwardEvaluationResponse,
 } from "@shared/routes";
 
@@ -86,17 +85,6 @@ export function usePredictions() {
       const res = await fetch(api.predictions.list.path, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch predictions history");
       return api.predictions.list.responses[200].parse(await res.json());
-    },
-  });
-}
-
-export function useTicketReviews() {
-  return useQuery<TicketReviewResponse>({
-    queryKey: [api.ticketReviews.list.path],
-    queryFn: async () => {
-      const response = await fetch(api.ticketReviews.list.path, { credentials: "include" });
-      if (!response.ok) throw new Error("Failed to load ticket review history");
-      return api.ticketReviews.list.responses[200].parse(await response.json());
     },
   });
 }

@@ -819,7 +819,6 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
         `Model-only ticket: ${model.modelLabel}`,
         `Bonus-aware data: ${lastBonus === null ? "bonus history has gaps" : `latest bonus ${lastBonus}; separate role history used`}`,
         "Six winners treated as an unordered set",
-        "Pattern findings are advisory; this ticket was not filtered",
       ],
       details: {
         modelName: model.modelLabel,
@@ -871,7 +870,6 @@ export function generateEnsembleForecast(draws: Draw[]): EnsembleForecast {
         `HMM sum state: ${hmm.nextState}`,
         `RF + NN shared picks: ${consensus}/6`,
         `Bonus stream: ${topNumbers(markovBonusScores, 3).join(", ") || "no bonus transitions yet"}`,
-        "Pattern findings are advisory; this ticket was not filtered",
       ],
       details: {
         modelName: overallModelName,

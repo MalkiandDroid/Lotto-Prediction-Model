@@ -6,7 +6,6 @@ import {
   type Draw,
   type InsertDraw,
   type InsertPrediction,
-  type InsertTicketReview,
 } from "@shared/schema";
 import { eq, desc, isNull } from "drizzle-orm";
 import { scoreTicketOutcome } from "./ticket-flags";
@@ -21,10 +20,6 @@ export interface IStorage {
   // Predictions
   createPrediction(prediction: InsertPrediction): Promise<typeof predictions.$inferSelect>;
   getPredictions(): Promise<typeof predictions.$inferSelect[]>;
-  recordPredictionRun(
-    prediction: InsertPrediction,
-    reviews: InsertTicketReview[],
-  ): Promise<typeof predictions.$inferSelect>;
   getTicketReviews(limit?: number): Promise<typeof ticketReviews.$inferSelect[]>;
   settlePendingTicketReviews(availableDraws: Draw[]): Promise<number>;
 }
@@ -69,19 +64,6 @@ export class DatabaseStorage implements IStorage {
       .from(predictions)
       .orderBy(desc(predictions.generatedAt))
       .limit(20);
-  }
-
-  async recordPredictionRun(
-    prediction: InsertPrediction,
-    reviews: InsertTicketReview[],
-  ): Promise<typeof predictions.$inferSelect> {
-    return db.transaction(async (transaction) => {
-      const [savedPrediction] = await transaction.insert(predictions).values(prediction).returning();
-      if (reviews.length) {
-        await transaction.insert(ticketReviews).values(reviews);
-      }
-      return savedPrediction;
-    });
   }
 
   async getTicketReviews(limit = 100): Promise<typeof ticketReviews.$inferSelect[]> {

@@ -8,7 +8,6 @@ import {
   useDigitPredecessorAudit,
   useSyncDraws,
   useGeneratePrediction,
-  useTicketReviews,
 } from "@/hooks/use-lotto";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -21,7 +20,6 @@ import { PredictionCard } from "@/components/PredictionCard";
 import { DigitMutationDiagnostics } from "@/components/DigitMutationDiagnostics";
 import { DigitPredecessorAudit } from "@/components/DigitPredecessorAudit";
 import { WalkForwardEvaluation } from "@/components/WalkForwardEvaluation";
-import { TicketFlagReview } from "@/components/TicketFlagReview";
 import { Separator } from "@/components/ui/separator";
 
 export default function Home() {
@@ -32,11 +30,6 @@ export default function Home() {
   const { data: draws = [], isLoading: drawsLoading, refetch: refetchDraws } = useDraws();
   const { data: stats, isLoading: statsLoading } = useDrawStats();
   const { data: digitDiagnostics, isLoading: digitDiagnosticsLoading } = useDigitMutationDiagnostics();
-  const {
-    data: ticketReviewRecords = [],
-    isLoading: ticketReviewsLoading,
-    error: ticketReviewsError,
-  } = useTicketReviews();
   const [targetNumber, setTargetNumber] = useState(31);
   const {
     data: predecessorAudit,
@@ -186,21 +179,10 @@ export default function Home() {
                 <TabsTrigger value="predictions" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                   LATEST PREDICTIONS
                 </TabsTrigger>
-                <TabsTrigger value="pattern-review" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  PATTERN REVIEW
-                </TabsTrigger>
                 <TabsTrigger value="methodology" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
                   METHODOLOGY
                 </TabsTrigger>
               </TabsList>
-
-              <TabsContent value="pattern-review">
-                <TicketFlagReview
-                  records={ticketReviewRecords}
-                  isLoading={ticketReviewsLoading}
-                  error={ticketReviewsError instanceof Error ? ticketReviewsError.message : undefined}
-                />
-              </TabsContent>
 
               <TabsContent value="predictions" className="space-y-6">
                 <AnimatePresence mode="wait">
@@ -295,8 +277,7 @@ export default function Home() {
                         <h4 className="font-bold text-white mb-2">Weighted voting + advisory review</h4>
                         <p className="text-sm text-muted-foreground">
                           Markov 2.0 · HMM 1.5 · sum 1.0 · RF 2.0 · NN 1.5 · frequency 0.5 · digit mutation 1.0.
-                          Candidate tickets are sampled without hard pattern rejection. Structural rules, observed historical recurrence,
-                          and multi-model overlap create review flags.
+                          Candidate tickets are sampled from the combined ranking without structural-pattern rejection.
                         </p>
                       </div>
                     </div>

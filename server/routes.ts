@@ -1,6 +1,5 @@
 import type { Express } from "express";
 import type { Server } from "http";
-import { randomUUID } from "node:crypto";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { generateEnsemblePredictions } from "./ensemble";
@@ -163,24 +162,11 @@ export async function registerRoutes(
     const best = results
       .filter((prediction) => prediction.ticketKind === "ensemble")
       .sort((a, b) => b.score - a.score)[0];
-    const runId = randomUUID();
-    const reviews = results.map((prediction) => ({
-      runId,
-      historyCutoffDate: prediction.details.lastDrawDate,
-      modelKey: prediction.modelKey,
-      modelLabel: prediction.modelLabel,
-      ticketKind: prediction.ticketKind,
-      numbers: prediction.numbers,
-      score: prediction.score,
-      structuralFlags: prediction.details.structuralFlags,
-      historicalRarity: prediction.details.historicalRarity,
-      modelAgreement: prediction.details.modelAgreement,
-    }));
-    await storage.recordPredictionRun({
+    await storage.createPrediction({
       numbers: best.numbers,
-      method: "Ensemble (Markov+Viterbi HMM+Sum+RF+NN+Pattern Review)",
+      method: "Ensemble (Markov+Viterbi HMM+Sum+RF+NN)",
       confidenceScore: best.score,
-    }, reviews);
+    });
     
     res.json(api.predictions.generate.responses[200].parse(results));
   });
