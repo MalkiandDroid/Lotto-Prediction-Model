@@ -1,3 +1,4 @@
 - [Leakage-safe mutation signals](mutation-feature-cutoffs.md) — recompute audit-derived model inputs at each historical cutoff; never train from full-history summaries.
 - [Draw event ordering](draw-event-ordering.md) — winning numbers are an unordered set; bonus is an equal peer event, while ascending order is presentation only.
 - [Prediction filtering scope](ticket-pattern-flags.md) — keep model tickets unconstrained; structural patterns must not reject picks or alter prediction scores.
+- [Community research lab direction](product-vision.md) — center participant experiments and privacy-conscious lottery data products, not promises of lottery wins.
