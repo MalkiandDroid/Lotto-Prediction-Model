@@ -23,9 +23,10 @@ interface DrawsTableProps {
   draws: Draw[];
   isLoading: boolean;
   compact?: boolean;
+  emptyMessage?: string;
 }
 
-export function DrawsTable({ draws, isLoading, compact = false }: DrawsTableProps) {
+export function DrawsTable({ draws, isLoading, compact = false, emptyMessage = "No historical data found. Sync to populate." }: DrawsTableProps) {
   if (isLoading) {
     return (
       <div className="space-y-3 p-4">
@@ -86,7 +87,7 @@ export function DrawsTable({ draws, isLoading, compact = false }: DrawsTableProp
           {!isLoading && draws.length === 0 && (
             <TableRow>
               <TableCell colSpan={3} className="h-24 text-center text-muted-foreground">
-                No historical data found. Sync to populate.
+                {emptyMessage}
               </TableCell>
             </TableRow>
           )}
