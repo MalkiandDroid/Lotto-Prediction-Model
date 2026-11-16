@@ -1,293 +1,52 @@
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { RefreshCw, Database, Wand2, BarChart2 } from "lucide-react";
-import {
-  useDraws,
-  useDrawStats,
-  useDigitMutationDiagnostics,
-  useDigitPredecessorAudit,
-  useSyncDraws,
-  useGeneratePrediction,
-} from "@/hooks/use-lotto";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useToast } from "@/hooks/use-toast";
+import { Link } from "wouter";
+import { ArrowRight, Database, LineChart, Sparkles } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DrawsTable } from "@/components/DrawsTable";
-import { StatsChart } from "@/components/StatsChart";
 import { HeatmapGrid } from "@/components/HeatmapGrid";
-import { PredictionCard } from "@/components/PredictionCard";
-import { DigitMutationDiagnostics } from "@/components/DigitMutationDiagnostics";
-import { DigitPredecessorAudit } from "@/components/DigitPredecessorAudit";
-import { WalkForwardEvaluation } from "@/components/WalkForwardEvaluation";
-import { Separator } from "@/components/ui/separator";
+import { PageHeading } from "@/components/PageHeading";
+import { StatsChart } from "@/components/StatsChart";
+import { useDraws, useDrawStats } from "@/hooks/use-lotto";
 
 export default function Home() {
-  const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState("predictions");
-
-  // Data Hooks
-  const { data: draws = [], isLoading: drawsLoading, refetch: refetchDraws } = useDraws();
-  const { data: stats, isLoading: statsLoading } = useDrawStats();
-  const { data: digitDiagnostics, isLoading: digitDiagnosticsLoading } = useDigitMutationDiagnostics();
-  const [targetNumber, setTargetNumber] = useState(31);
-  const {
-    data: predecessorAudit,
-    isLoading: predecessorAuditLoading,
-    error: predecessorAuditError,
-  } = useDigitPredecessorAudit(targetNumber);
-  
-  // Mutations
-  const { mutate: sync, isPending: isSyncing } = useSyncDraws();
-  const { mutate: generate, isPending: isGenerating, data: predictions } = useGeneratePrediction();
-
-  // Handlers
-  const handleSync = () => {
-    sync(undefined, {
-      onSuccess: (data) => {
-        toast({
-          title: "Sync Complete",
-          description: data.message,
-        });
-        refetchDraws();
-      },
-      onError: (err) => {
-        toast({
-          variant: "destructive",
-          title: "Sync Failed",
-          description: err.message,
-        });
-      }
-    });
-  };
-
-  const handleGenerate = () => {
-    setActiveTab("predictions");
-    generate(undefined, {
-      onError: (err) => {
-        toast({
-          variant: "destructive",
-          title: "Prediction Failed",
-          description: err.message,
-        });
-      }
-    });
-  };
-
-  return (
-    <div className="min-h-screen bg-background scientific-grid text-foreground p-4 md:p-8 flex flex-col gap-6">
-      
-      {/* Header Section */}
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-6 border-b border-border/40">
-        <div>
-          <motion.div 
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="flex items-center gap-3 mb-2"
-          >
-            <div className="p-2.5 bg-primary/20 rounded-xl">
-              <Database className="w-6 h-6 text-primary" />
-            </div>
-            <h1 className="text-3xl font-display font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-white/60">
-              NY Lotto 6/59 Ensemble
-            </h1>
-          </motion.div>
-          <p className="text-muted-foreground max-w-md font-mono text-sm">
-            A reproducible research console for the Markov · Viterbi HMM · sum · RF · NN · digit mutation ensemble.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Button 
-            variant="outline" 
-            onClick={handleSync} 
-            disabled={isSyncing}
-            className="h-12 px-6 border-primary/20 hover:bg-primary/10 hover:border-primary/50 text-primary font-mono"
-          >
-            <RefreshCw className={`mr-2 h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
-            {isSyncing ? "SYNCING..." : "SYNC DATA"}
-          </Button>
-          
-          <Button 
-            onClick={handleGenerate} 
-            disabled={isGenerating}
-            className="h-12 px-8 bg-primary hover:bg-primary/90 text-primary-foreground font-bold shadow-lg shadow-primary/20 hover:shadow-primary/40 transition-all"
-          >
-            <Wand2 className={`mr-2 h-4 w-4 ${isGenerating ? 'animate-pulse' : ''}`} />
-            {isGenerating ? "COMPUTING..." : "GENERATE PREDICTION"}
-          </Button>
-        </div>
-      </header>
-
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full flex-1">
-        
-        {/* Left Column: Historical Data */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="lg:col-span-4 xl:col-span-3 flex flex-col gap-4"
-        >
-          <Card className="glass-panel border-border/50 flex-1 flex flex-col overflow-hidden">
-            <CardContent className="p-0">
-              <div className="p-4 border-b border-border/50 bg-secondary/20">
-                <h3 className="font-display font-bold flex items-center gap-2">
-                  <Database className="w-4 h-4 text-primary" />
-                  Historical Draws
-                </h3>
-              </div>
-              <DrawsTable draws={draws} isLoading={drawsLoading} />
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        {/* Right Column: Analysis & Predictions */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="lg:col-span-8 xl:col-span-9 flex flex-col gap-6"
-        >
-          {/* Charts Row */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 h-[400px]">
-            <StatsChart data={stats?.frequencies || []} isLoading={statsLoading} />
-            <HeatmapGrid data={stats?.frequencies || []} isLoading={statsLoading} />
+  const drawsQuery = useDraws(4);
+  const statsQuery = useDrawStats();
+  return <div>
+    <PageHeading eyebrow="Research workspace / NY Lotto" title="Inspect the evidence." description="A shared place to examine draw records and follow model experiments. Historical patterns describe the past; they do not predict or guarantee future outcomes." />
+    <section aria-labelledby="latest-draws-heading" className="grid gap-5 lg:grid-cols-[1fr_300px]">
+      <Card className="glass-panel overflow-hidden">
+        <CardHeader className="flex-row items-center justify-between border-b border-border/70 bg-secondary/20 py-4">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[.16em] text-muted-foreground">Source data</p>
+            <CardTitle id="latest-draws-heading" className="mt-1 flex items-center gap-2 text-lg"><Database className="h-4 w-4 text-primary" />Latest four draws</CardTitle>
           </div>
-
-          <DigitMutationDiagnostics
-            data={digitDiagnostics}
-            isLoading={digitDiagnosticsLoading}
-          />
-
-          <DigitPredecessorAudit
-            targetNumber={targetNumber}
-            onTargetNumberChange={setTargetNumber}
-            data={predecessorAudit}
-            isLoading={predecessorAuditLoading}
-            error={predecessorAuditError instanceof Error ? predecessorAuditError.message : undefined}
-          />
-
-          <WalkForwardEvaluation />
-
-          <Separator className="bg-border/50" />
-
-          {/* Predictions / Tabs Area */}
-          <div className="flex-1 min-h-[400px]">
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-              <TabsList className="bg-secondary/40 border border-white/5 p-1 mb-6">
-                <TabsTrigger value="predictions" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  LATEST PREDICTIONS
-                </TabsTrigger>
-                <TabsTrigger value="methodology" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                  METHODOLOGY
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="predictions" className="space-y-6">
-                <AnimatePresence mode="wait">
-                  {!predictions && !isGenerating ? (
-                    <motion.div 
-                      initial={{ opacity: 0 }} 
-                      animate={{ opacity: 1 }}
-                      className="h-64 flex flex-col items-center justify-center text-center p-8 border-2 border-dashed border-border/50 rounded-2xl bg-secondary/10"
-                    >
-                      <BarChart2 className="w-12 h-12 text-muted-foreground mb-4 opacity-50" />
-                      <h3 className="text-xl font-bold mb-2">Ready to Analyze</h3>
-                      <p className="text-muted-foreground max-w-sm">
-                        Click "Generate Prediction" to run the Markov-Viterbi ensemble with cutoff-safe mutation evidence.
-                      </p>
-                    </motion.div>
-                  ) : isGenerating ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {Array.from({ length: 10 }, (_, i) => i + 1).map((i) => (
-                        <div key={i} className="h-64 rounded-2xl bg-secondary/20 animate-pulse" />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <p className="text-sm text-muted-foreground">
-                        Seven independent model tickets and three ensemble tickets. Each has six picks; all six winners
-                        and the bonus are treated as equal draw events, and a bonus match counts as one hit.
-                      </p>
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {predictions?.map((pred, idx) => (
-                          <PredictionCard
-                            key={idx}
-                            index={idx}
-                            numbers={pred.numbers}
-                            score={pred.score}
-                            modelLabel={pred.modelLabel}
-                            ticketKind={pred.ticketKind}
-                            reasoning={pred.reasoning}
-                            details={pred.details}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </AnimatePresence>
-              </TabsContent>
-
-              <TabsContent value="methodology">
-                <Card className="glass-panel border-border/50">
-                  <CardContent className="p-6 prose prose-invert max-w-none">
-                    <h3 className="font-display text-xl text-primary mb-4">Uploaded ensemble architecture</h3>
-                    <p className="text-muted-foreground">
-                      The app now follows the uploaded NY Lotto (6/59) specification against the synced Socrata history.
-                      It is an analysis aid, not a guarantee of future lottery outcomes.
-                    </p>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-6">
-                      <div>
-                        <h4 className="font-bold text-white mb-2">Markov transitions</h4>
-                        <p className="text-sm text-muted-foreground">
-                          Uses adjacent draw-to-draw transitions only. The six winning values are unordered;
-                          the bonus is a peer event, and transitions never depend on sorted within-draw positions.
-                        </p>
-                      </div>
-                      
-                      <div>
-                        <h4 className="font-bold text-white mb-2">Sum transitions + Viterbi</h4>
-                        <p className="text-sm text-muted-foreground">
-                          Autocorrelation and the quantile-binned HMM use the total event sum for each draw
-                          (six winners plus the bonus when available) and map the next state back to number preferences.
-                        </p>
-                      </div>
-
-                      <div>
-                        <h4 className="font-bold text-white mb-2">RF + NN features</h4>
-                        <p className="text-sm text-muted-foreground">
-                          RF-style and neural models estimate event probabilities over 1–59 from prior draws.
-                          Their targets include all six winners and the bonus as equal draw events; sorted numbers
-                          are only a set representation, not an event sequence.
-                        </p>
-                      </div>
-
-                      <div>
-                        <h4 className="font-bold text-white mb-2">Digit mutation evidence</h4>
-                        <p className="text-sm text-muted-foreground">
-                          RF/NN receive rolling Mutation Lab operator/direction summaries. Candidate scores combine recent and
-                          historical target-occurrence matches, recurring predecessor patterns and two-draw chains, plus
-                          expanding walk-forward performance versus a matched random baseline. Each row uses only prior evidence.
-                        </p>
-                      </div>
-
-                      <div>
-                        <h4 className="font-bold text-white mb-2">Weighted voting + advisory review</h4>
-                        <p className="text-sm text-muted-foreground">
-                          Markov 2.0 · HMM 1.5 · sum 1.0 · RF 2.0 · NN 1.5 · frequency 0.5 · digit mutation 1.0.
-                          Candidate tickets are sampled from the combined ranking without structural-pattern rejection.
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
-            </Tabs>
-          </div>
-        </motion.div>
+          <Link href="/draws" className="inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm text-primary hover:bg-primary/10">All draw records <ArrowRight size={15} /></Link>
+        </CardHeader>
+        <CardContent className="p-4">
+          {drawsQuery.error ? <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">Draw records could not be loaded. <button onClick={() => void drawsQuery.refetch()} className="ml-1 underline">Retry</button></p> :
+            <DrawsTable draws={drawsQuery.data ?? []} isLoading={drawsQuery.isLoading} compact />}
+        </CardContent>
+      </Card>
+      <Card className="glass-panel flex flex-col justify-between border-primary/20">
+        <CardContent className="p-6">
+          <span className="mb-5 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary"><Sparkles size={18} /></span>
+          <p className="font-mono text-[10px] uppercase tracking-[.16em] text-muted-foreground">Current workbench</p>
+          <h2 className="mt-2 text-xl font-bold">Models are experiments, not advice.</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Review the generated model tickets alongside their reasoning, then inspect the underlying method and historical evaluation.</p>
+          <Link href="/predictions" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Open predictions <ArrowRight size={15} /></Link>
+        </CardContent>
+      </Card>
+    </section>
+    <section className="mt-7">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div><p className="font-mono text-[10px] uppercase tracking-[.16em] text-muted-foreground">Frequency overview</p><h2 className="mt-1 flex items-center gap-2 text-xl font-bold"><LineChart size={18} className="text-accent" />Draw-event counts</h2></div>
+        <p className="max-w-lg text-xs leading-relaxed text-muted-foreground">Counts are summaries of recorded history, not estimates of the next draw.</p>
       </div>
-    </div>
-  );
+      {statsQuery.error ? <Card className="glass-panel"><CardContent className="p-5 text-sm text-muted-foreground">Frequency summary is unavailable. <button onClick={() => void statsQuery.refetch()} className="text-primary underline">Retry</button></CardContent></Card> :
+        <div className="grid gap-5 xl:grid-cols-[1.15fr_.85fr]">
+          <div className="min-h-[330px]"><StatsChart data={statsQuery.data?.frequencies ?? []} isLoading={statsQuery.isLoading} /></div>
+          <HeatmapGrid data={statsQuery.data?.frequencies ?? []} isLoading={statsQuery.isLoading} />
+        </div>}
+      {statsQuery.data && <p className="mt-3 text-xs text-muted-foreground">Based on {statsQuery.data.totalDraws.toLocaleString()} draw records · winning and bonus events are included in the event count.</p>}
+    </section>
+  </div>;
 }

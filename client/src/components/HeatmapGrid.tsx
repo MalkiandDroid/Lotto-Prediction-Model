@@ -40,9 +40,11 @@ export function HeatmapGrid({ data, isLoading }: HeatmapGridProps) {
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="h-64 flex items-center justify-center text-muted-foreground">
-            Loading heatmap data...
+          <div className="grid grid-cols-10 gap-1.5 sm:gap-2" aria-label="Loading event frequency heatmap">
+            {numbers.map((number) => <div key={number} className="aspect-square animate-pulse rounded bg-secondary/60" />)}
           </div>
+        ) : !data.length ? (
+          <div className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">No frequency records available yet.</div>
         ) : (
           <div className="grid grid-cols-10 gap-1.5 sm:gap-2">
             {numbers.map((num) => {

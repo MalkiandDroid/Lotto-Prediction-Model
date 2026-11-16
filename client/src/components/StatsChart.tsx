@@ -41,9 +41,11 @@ export function StatsChart({ data, isLoading }: StatsChartProps) {
       <CardContent>
         <div className="h-[300px] w-full">
           {isLoading ? (
-            <div className="h-full w-full flex items-center justify-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+            <div className="flex h-full w-full items-end gap-2 px-4 pb-8" aria-label="Loading frequency chart">
+              {Array.from({ length: 18 }, (_, index) => <div key={index} className="flex-1 animate-pulse rounded-t bg-secondary/70" style={{ height: `${24 + ((index * 37) % 62)}%` }} />)}
             </div>
+          ) : !sortedData.length ? (
+            <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">No frequency records available yet.</div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={sortedData} margin={{ top: 5, right: 5, bottom: 5, left: -20 }}>

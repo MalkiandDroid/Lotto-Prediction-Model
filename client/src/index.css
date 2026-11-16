@@ -1,44 +1,42 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  /* Scientific / Data-Heavy Theme - Deep Slate & Electric Blue */
   --font-display: 'Space Grotesk', sans-serif;
-  --font-body: 'Inter', sans-serif;
+  --font-body: 'DM Sans', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
-  --background: 222 47% 11%;
-  --foreground: 210 40% 98%;
-  
-  --primary: 217 91% 60%;
-  --primary-foreground: 222 47% 11%;
-  
-  --secondary: 217 32% 17%;
-  --secondary-foreground: 210 40% 98%;
-  
-  --muted: 217 32% 17%;
-  --muted-foreground: 215 20% 65%;
-  
-  --accent: 199 89% 48%;
-  --accent-foreground: 222 47% 11%;
-  
-  --destructive: 0 84% 60%;
+  --background: 222 31% 10%;
+  --foreground: 213 26% 92%;
+  --card: 221 27% 13%;
+  --card-foreground: 213 26% 92%;
+  --card-border: 218 24% 21%;
+  --popover: 221 27% 13%;
+  --popover-foreground: 213 26% 92%;
+  --primary: 205 76% 57%;
+  --primary-foreground: 222 31% 10%;
+  --secondary: 219 24% 18%;
+  --secondary-foreground: 213 26% 92%;
+  --muted: 219 24% 18%;
+  --muted-foreground: 215 14% 66%;
+  --accent: 177 54% 52%;
+  --accent-foreground: 222 31% 10%;
+  --destructive: 0 63% 55%;
   --destructive-foreground: 210 40% 98%;
-
-  --border: 217 32% 17%;
-  --input: 217 32% 17%;
-  --ring: 224 76% 48%;
-  
-  --radius: 0.5rem;
+  --border: 218 24% 21%;
+  --input: 218 24% 21%;
+  --ring: 205 76% 57%;
+  --radius: 0.65rem;
 }
 
 @layer base {
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary;
     font-family: var(--font-body);
+    min-width: 320px;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -53,17 +51,22 @@
 
 @layer utilities {
   .glass-panel {
-    @apply bg-card/50 backdrop-blur-xl border border-white/5 shadow-xl;
+    @apply bg-card/75 border border-border/70 shadow-lg shadow-black/10;
   }
   
   .scientific-grid {
     background-size: 40px 40px;
-    background-image: linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-                      linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+    background-image: linear-gradient(to right, rgba(130, 164, 194, 0.045) 1px, transparent 1px),
+                      linear-gradient(to bottom, rgba(130, 164, 194, 0.045) 1px, transparent 1px);
   }
 }
 
-/* Custom Scrollbar for data-heavy tables */
+::selection { background: hsl(var(--primary) / 0.28); }
+*:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

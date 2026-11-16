@@ -22,9 +22,10 @@ interface Draw {
 interface DrawsTableProps {
   draws: Draw[];
   isLoading: boolean;
+  compact?: boolean;
 }
 
-export function DrawsTable({ draws, isLoading }: DrawsTableProps) {
+export function DrawsTable({ draws, isLoading, compact = false }: DrawsTableProps) {
   if (isLoading) {
     return (
       <div className="space-y-3 p-4">
@@ -36,7 +37,7 @@ export function DrawsTable({ draws, isLoading }: DrawsTableProps) {
   }
 
   return (
-    <ScrollArea className="h-[calc(100vh-250px)] w-full rounded-md border border-border/50 bg-card/30">
+    <ScrollArea className={compact ? "w-full rounded-md border border-border/50 bg-card/30" : "max-h-[760px] w-full rounded-md border border-border/50 bg-card/30"}>
       <Table>
         <TableHeader className="bg-secondary/50 sticky top-0 backdrop-blur-sm z-10">
           <TableRow className="border-border/50 hover:bg-transparent">
