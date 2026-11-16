@@ -6,6 +6,7 @@ import { generateEnsemblePredictions } from "./ensemble";
 import { analyzeDigitMutations } from "./digit-mutation";
 import { analyzeDigitPredecessors } from "./digit-predecessor-audit";
 import { evaluateEnsembleWalkForward } from "./walk-forward-evaluation";
+import { registerFrozenMutationRoutes } from "./frozen-mutation-routes";
 
 function parseWinningNumbers(s: string): number[] {
   return s.trim().split(/\s+/).map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
@@ -16,6 +17,7 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  registerFrozenMutationRoutes(app);
   
   app.get(api.draws.list.path, async (req, res) => {
     const limit = req.query.limit ? Number(req.query.limit) : 100;
@@ -124,6 +126,7 @@ export async function registerRoutes(
       id: draw.id,
       drawDate: draw.drawDate,
       winningNumbers: [...draw.winningNumbers],
+      bonus: draw.bonus,
     }));
     const query = parsed.data ?? { targetNumber: 31, chainDepth: 3 };
     const diagnostics = analyzeDigitPredecessors(chronological, {

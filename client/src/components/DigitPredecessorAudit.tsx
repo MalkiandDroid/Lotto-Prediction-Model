@@ -83,6 +83,7 @@ export function DigitPredecessorAudit({
                 No wraparound: target digit − source digit must be −1, 0, or +1. The reported protocol is fixed in
                 this code version, not prospectively preregistered before these historical outcomes.
               </p>
+              <p className="mt-1">{data.protocol.bonusHandling}</p>
             </div>
 
             <section aria-labelledby="predecessor-occurrences-heading" className="space-y-3">
@@ -198,6 +199,7 @@ export function DigitPredecessorAudit({
               <p className="text-xs text-muted-foreground">
                 At each cutoff, candidates come only from the immediately preceding draw’s fixed-width windows.
                 The random baseline has the same candidate count per fold; regime cutoffs use earlier sums only.
+                The first table scores all candidates against all winners plus bonus, not just the selected target.
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px] text-left text-xs">
@@ -210,6 +212,27 @@ export function DigitPredecessorAudit({
                   </tbody>
                 </table>
               </div>
+              <h5 className="pt-2 text-sm font-semibold">Selected target {data.walkForward.targetSpecific.targetNumber} — all chronological folds</h5>
+              <p className="text-xs text-muted-foreground">
+                TP: proposed and appeared; FP: proposed but absent; FN: not proposed but appeared; TN: not proposed and absent.
+                Residuals above are digit distances, not forecast errors. Historical recurrence counts matches and distinct source draws.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left text-xs">
+                  <thead className="text-muted-foreground">
+                    <tr><th className="p-2">Target-only set</th><th className="p-2">TP</th><th className="p-2">FP</th><th className="p-2">FN</th><th className="p-2">Precision</th><th className="p-2">Recall</th></tr>
+                  </thead>
+                  <tbody>
+                    <MetricRow label="Selected-target mutations" metrics={data.walkForward.targetSpecific.model} />
+                    <MetricRow label="Selected-target random" metrics={data.walkForward.targetSpecific.matchedRandomBaseline} />
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                True negatives: mutation {data.walkForward.targetSpecific.model.trueNegatives}
+                {" · "}random {data.walkForward.targetSpecific.matchedRandomBaseline.trueNegatives}.
+                These historical counts do not establish future accuracy; use the frozen ledger for prospective tests.
+              </p>
               <div className="flex flex-wrap gap-2">
                 {data.walkForward.regimes.map((regime) => (
                   <div key={regime.regime} className="rounded-md border border-white/10 bg-background/30 px-2.5 py-2 text-[11px]">

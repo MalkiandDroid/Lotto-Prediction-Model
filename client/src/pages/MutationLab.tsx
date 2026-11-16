@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Braces } from "lucide-react";
 import { useDigitMutationDiagnostics, useDigitPredecessorAudit } from "@/hooks/use-lotto";
+import { FrozenMutationHypotheses } from "@/components/FrozenMutationHypotheses";
 import { DigitMutationDiagnostics } from "@/components/DigitMutationDiagnostics";
 import { DigitPredecessorAudit } from "@/components/DigitPredecessorAudit";
 import { PageHeading } from "@/components/PageHeading";
@@ -11,6 +12,13 @@ export default function MutationLab() {
   const audit = useDigitPredecessorAudit(targetNumber);
   return <div>
     <PageHeading eyebrow="Exploratory analysis" title="Digit mutation lab" description="Inspect digit-level relationships in historical draw representations and a separately selected target predecessor audit. Findings are descriptive and exploratory, not validated predictions." />
+    <label className="mb-5 flex flex-wrap items-center gap-3 text-sm">
+      Selected target for audit and frozen hypotheses
+      <select aria-label="Shared mutation target" value={targetNumber} onChange={(event) => setTargetNumber(Number(event.target.value))} className="h-11 rounded-md border border-border bg-background px-3 font-mono">
+        {Array.from({ length: 59 }, (_, index) => index + 1).map((number) => <option key={number} value={number}>{String(number).padStart(2, "0")}</option>)}
+      </select>
+    </label>
+    <FrozenMutationHypotheses targetNumber={targetNumber} />
     {diagnostics.error && <p role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">Mutation diagnostics could not be loaded. <button onClick={() => void diagnostics.refetch()} className="underline">Retry</button></p>}
     <section aria-label="Digit mutation diagnostics"><DigitMutationDiagnostics data={diagnostics.data} isLoading={diagnostics.isLoading} /></section>
     <section className="mt-6" aria-label="Target predecessor audit">

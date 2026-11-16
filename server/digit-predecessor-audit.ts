@@ -11,6 +11,7 @@ export type AuditDraw = {
   id: number;
   drawDate: string;
   winningNumbers: number[];
+  bonus?: number | null;
 };
 
 export type AuditWindow = {
@@ -108,6 +109,7 @@ export type DigitPredecessorAudit = {
     chainDepth: number;
     randomSeed: number;
     ruleFreezeNote: string;
+    bonusHandling: string;
   };
   analyzedDrawCount: number;
   chronologicalRange: { firstDate: string | null; lastDate: string | null };
@@ -133,6 +135,11 @@ export type DigitPredecessorAudit = {
     candidateCountPerFoldMean: number;
     model: ScoredCounts;
     matchedRandomBaseline: ScoredCounts;
+    targetSpecific: {
+      targetNumber: number;
+      model: ScoredCounts & { trueNegatives: number };
+      matchedRandomBaseline: ScoredCounts & { trueNegatives: number };
+    };
     regimes: Array<{
       regime: "low" | "middle" | "high";
       folds: number;
@@ -172,6 +179,22 @@ export function getFixedWidthWindows(numbers: number[]): AuditWindow[] {
       kind: startOffset % 2 === 0 ? "whole-number" as const : "cross-number-window" as const,
     };
   });
+}
+
+/** Bonus has a known distinct role; do not invent adjacency to the last winner. */
+function drawWindows(draw: AuditDraw): AuditWindow[] {
+  const windows = getFixedWidthWindows(draw.winningNumbers);
+  if (draw.bonus != null) windows.push({
+    value: String(draw.bonus).padStart(2, "0"),
+    startOffset: draw.winningNumbers.length * 2,
+    sourceNumberIndices: [draw.winningNumbers.length],
+    sourceDigitOffsets: [0, 1], kind: "whole-number",
+  });
+  return windows;
+}
+
+function drawEvents(draw: AuditDraw): number[] {
+  return [...draw.winningNumbers, ...(draw.bonus != null ? [draw.bonus] : [])];
 }
 
 export function compareDigitPatterns(source: string, target: string) {
@@ -274,7 +297,7 @@ export type SumRegime = "low" | "middle" | "high";
 /** Expanding sum regimes use order-statistic cutoffs from draws strictly before each draw. */
 export function classifyHistoricalSumRegimes(rawChronologicalDraws: number[][]): SumRegime[] {
   const sums = rawChronologicalDraws.map((draw) => draw.reduce((sum, number) => sum + number, 0));
-  const maxSum = 6 * 59;
+  const maxSum = Math.max(6 * 59, ...sums);
   const frequency = Array(maxSum + 1).fill(0) as number[];
   let historyCount = 0;
   const quantileFromFrequency = (fraction: number): number => {
@@ -302,16 +325,19 @@ function evaluateWalkForward(
   draws: AuditDraw[],
   seed: number,
   warmup: number,
+  targetNumber: number,
 ): DigitPredecessorAudit["walkForward"] {
   const model = { truePositives: 0, falsePositives: 0, falseNegatives: 0 };
   const baseline = { truePositives: 0, falsePositives: 0, falseNegatives: 0 };
   const random = seededRandomGenerator(seed);
+  const targetModel = { truePositives: 0, falsePositives: 0, falseNegatives: 0, trueNegatives: 0 };
+  const targetRandom = { ...targetModel };
   const regimeTotals = {
     low: { folds: 0, model: { truePositives: 0, falsePositives: 0, falseNegatives: 0 }, random: { truePositives: 0, falsePositives: 0, falseNegatives: 0 } },
     middle: { folds: 0, model: { truePositives: 0, falsePositives: 0, falseNegatives: 0 }, random: { truePositives: 0, falsePositives: 0, falseNegatives: 0 } },
     high: { folds: 0, model: { truePositives: 0, falsePositives: 0, falseNegatives: 0 }, random: { truePositives: 0, falsePositives: 0, falseNegatives: 0 } },
   };
-  const regimes = classifyHistoricalSumRegimes(draws.map((draw) => draw.winningNumbers));
+  const regimes = classifyHistoricalSumRegimes(draws.map(drawEvents));
   let folds = 0;
   let totalCandidates = 0;
 
@@ -319,10 +345,22 @@ function evaluateWalkForward(
   for (let targetIndex = warmup + 1; targetIndex < draws.length; targetIndex += 1) {
     const sourceIndex = targetIndex - 1;
     const candidates = generateMutationCandidates(draws[sourceIndex].winningNumbers);
+    if (draws[sourceIndex].bonus != null) {
+      for (const candidate of generateMutationCandidates([draws[sourceIndex].bonus!])) candidates.add(candidate);
+    }
     const randomSet = matchedRandomCandidateSet(candidates.size, random);
-    const actual = new Set(draws[targetIndex].winningNumbers);
+    const actual = new Set(drawEvents(draws[targetIndex]));
     const modelHits = [...candidates].filter((number) => actual.has(number)).length;
     const randomHits = [...randomSet].filter((number) => actual.has(number)).length;
+    const countTarget = (set: Set<number>, counts: typeof targetModel) => {
+      if (set.has(targetNumber)) {
+        if (actual.has(targetNumber)) counts.truePositives += 1;
+        else counts.falsePositives += 1;
+      } else if (actual.has(targetNumber)) counts.falseNegatives += 1;
+      else counts.trueNegatives += 1;
+    };
+    countTarget(candidates, targetModel);
+    countTarget(randomSet, targetRandom);
 
     model.truePositives += modelHits;
     model.falsePositives += candidates.size - modelHits;
@@ -350,6 +388,11 @@ function evaluateWalkForward(
     candidateCountPerFoldMean: folds ? totalCandidates / folds : 0,
     model: scoreCounts(model),
     matchedRandomBaseline: scoreCounts(baseline),
+    targetSpecific: {
+      targetNumber,
+      model: { ...scoreCounts(targetModel), trueNegatives: targetModel.trueNegatives },
+      matchedRandomBaseline: { ...scoreCounts(targetRandom), trueNegatives: targetRandom.trueNegatives },
+    },
     regimes: (["low", "middle", "high"] as const).map((regime) => ({
       regime,
       folds: regimeTotals[regime].folds,
@@ -398,7 +441,8 @@ function buildChains(
 
     const previousIndex = current.drawIndex - 1;
     const previousDraw = draws[previousIndex];
-    for (const window of getFixedWidthWindows(previousDraw.winningNumbers)) {
+    let extended = false;
+    for (const window of drawWindows(previousDraw)) {
       expansions += 1;
       if (expansions > MAX_CHAIN_EXPANSIONS_PER_ROOT) {
         truncated = true;
@@ -406,6 +450,7 @@ function buildChains(
       }
       const deltas = compareDigitPatterns(window.value, current.value);
       if (!deltas) continue;
+      extended = true;
       const previousNode: ChainNode = {
         drawId: previousDraw.id,
         drawDate: previousDraw.drawDate,
@@ -429,7 +474,20 @@ function buildChains(
         absoluteResiduals: deltas.absoluteResiduals,
       };
       visit(previousNode, [...reverseNodes, previousNode], [...reverseEdges, edge]);
-      if (chains.length >= MAX_CHAIN_PATHS_PER_ROOT || expansions > MAX_CHAIN_EXPANSIONS_PER_ROOT) return;
+      if (chains.length >= MAX_CHAIN_PATHS_PER_ROOT || expansions > MAX_CHAIN_EXPANSIONS_PER_ROOT) {
+        truncated = true;
+        return;
+      }
+    }
+    if (!extended && reverseEdges.length) {
+      chains.push({
+        targetDrawId: occurrence.targetDrawId,
+        targetDrawDate: occurrence.targetDrawDate,
+        targetNumber: occurrence.targetNumber,
+        targetNumberIndex: occurrence.targetNumberIndex,
+        nodes: [...reverseNodes].reverse(),
+        edges: [...reverseEdges].reverse(),
+      });
     }
   };
   visit(root, [root], []);
@@ -441,6 +499,21 @@ export function analyzeDigitPredecessors(
   options: { targetNumber?: number; chainDepth?: number; randomSeed?: number; warmupDraws?: number } = {},
 ): DigitPredecessorAudit {
   const targetNumber = options.targetNumber ?? 31;
+  if (!Number.isInteger(targetNumber) || targetNumber < 1 || targetNumber > 59) {
+    throw new Error("Target number must be an integer from 1–59.");
+  }
+  const ids = new Set<number>();
+  for (let i = 0; i < rawChronologicalDraws.length; i++) {
+    const draw = rawChronologicalDraws[i];
+    if (!Number.isFinite(Date.parse(draw.drawDate)) ||
+        (i > 0 && draw.drawDate <= rawChronologicalDraws[i - 1].drawDate) || ids.has(draw.id)) {
+      throw new Error("Audit draws must have unique IDs and strictly chronological dates.");
+    }
+    if (drawEvents(draw).some((number) => !Number.isInteger(number) || number < 1 || number > 59)) {
+      throw new Error("Audit draw events must be integers from 1–59.");
+    }
+    ids.add(draw.id);
+  }
   const chainDepth = Math.max(1, Math.min(MAX_CHAIN_DEPTH, Math.floor(options.chainDepth ?? 3)));
   const randomSeed = options.randomSeed ?? MUTATION_AUDIT_RANDOM_SEED;
   const warmup = Math.max(1, Math.floor(options.warmupDraws ?? MUTATION_WALK_FORWARD_WARMUP));
@@ -460,13 +533,13 @@ export function analyzeDigitPredecessors(
   let matchedOccurrenceCount = 0;
 
   draws.forEach((targetDraw, targetDrawIndex) => {
-    targetDraw.winningNumbers.forEach((number, targetNumberIndex) => {
+    drawEvents(targetDraw).forEach((number, targetNumberIndex) => {
       if (number !== targetNumber) return;
       targetOccurrenceCount += 1;
       if (targetDrawIndex === 0) return;
       eligibleOccurrenceCount += 1;
       const sourceDraw = draws[targetDrawIndex - 1];
-      const findings = getFixedWidthWindows(sourceDraw.winningNumbers)
+      const findings = drawWindows(sourceDraw)
         .map((window) => makeFinding(
           sourceDraw, targetDraw, targetDrawIndex - 1, targetDrawIndex,
           number, targetNumberIndex, window,
@@ -524,6 +597,7 @@ export function analyzeDigitPredecessors(
       chainDepth,
       randomSeed,
       ruleFreezeNote: "This analyzer version fixes the hypothesis rules and applies them unchanged at each historical cutoff; the rules were not prospectively preregistered before these outcomes.",
+      bonusHandling: "Bonus is an equal target event and a separate whole-number source window at index 6; no winner-to-bonus cross-boundary window is inferred.",
     },
     analyzedDrawCount: draws.length,
     chronologicalRange: {
@@ -545,7 +619,7 @@ export function analyzeDigitPredecessors(
       returnedChains: chains.length,
       truncatedRoots,
     },
-    walkForward: evaluateWalkForward(draws, randomSeed, warmup),
+    walkForward: evaluateWalkForward(draws, randomSeed, warmup, targetNumber),
     interpretationWarnings: [
       "These are exploratory historical matches, not validated predictions or evidence of a causal lottery mechanism.",
       "Recurrence is descriptive across supplied history; chronological performance is summarized separately below.",

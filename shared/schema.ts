@@ -1,6 +1,7 @@
 import { pgTable, text, serial, integer, boolean, timestamp, jsonb, date, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import type { FrozenMutationPayload } from "../server/frozen-mutation";
 import type {
   HistoricalRarityMetric,
   ModelAgreement,
@@ -52,6 +53,14 @@ export const ticketReviews = pgTable("ticket_reviews", {
 });
 
 // === SCHEMAS ===
+
+// Append-only commitments. Outcomes are derived separately; no update/delete API.
+export const frozenMutationHypotheses = pgTable("frozen_mutation_hypotheses", {
+  id: serial("id").primaryKey(),
+  frozenAt: timestamp("frozen_at", { withTimezone: true }).defaultNow().notNull(),
+  commitmentHash: text("commitment_hash").notNull().unique(),
+  payload: jsonb("payload").$type<FrozenMutationPayload>().notNull(),
+});
 
 export const insertDrawSchema = createInsertSchema(draws).omit({ id: true, createdAt: true });
 export const insertPredictionSchema = createInsertSchema(predictions).omit({ id: true, generatedAt: true });

@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   analyzeDigitPredecessors,
+  compareDigitPatterns,
   getFixedWidthWindows,
   type AuditDraw,
 } from "../server/digit-predecessor-audit.ts";
 
-function draw(id: number, numbers: number[], date = `2025-01-${String(id).padStart(2, "0")}`): AuditDraw {
+function draw(id: number, numbers: number[], date = new Date(Date.UTC(2025, 0, id)).toISOString().slice(0, 10)): AuditDraw {
   return { id, drawDate: date, winningNumbers: numbers };
 }
 
@@ -65,12 +66,13 @@ test("finds the 42 cross-boundary predecessor of target 31 with both directions 
 });
 
 test("does not treat decimal wraparound as a no-wrap mutation", () => {
+  assert.equal(compareDigitPatterns("90", "01"), null);
   const result = analyzeDigitPredecessors([
-    draw(1, [90, 2, 3, 4, 5, 6]),
-    draw(2, [1, 2, 3, 4, 5, 6]),
-  ], { targetNumber: 1 });
+    draw(1, [59, 2, 3, 4, 5, 6]),
+    draw(2, [50, 2, 3, 4, 5, 6]),
+  ], { targetNumber: 50 });
   const findings = result.recentOccurrences[0].findings;
-  assert.equal(findings.some((finding) => finding.sourcePattern === "90"), false);
+  assert.equal(findings.some((finding) => finding.sourcePattern === "59"), false);
 });
 
 test("analyzes only the immediately preceding draw and preserves temporal direction", () => {
@@ -136,4 +138,62 @@ test("reports an explicit no-fold state when history is shorter than warmup", ()
   assert.equal(result.walkForward.folds, 0);
   assert.equal(result.walkForward.model.precision, 0);
   assert.equal(result.walkForward.matchedRandomBaseline.recall, 0);
+});
+
+test("retains signed residuals and recurrence counts with distinct source draws", () => {
+  const result = analyzeDigitPredecessors([
+    draw(1, [24, 23, ...fillers]),
+    draw(2, [31, 4, ...fillers]),
+    draw(3, [24, 23, ...fillers]),
+    draw(4, [31, 4, ...fillers]),
+  ], { targetNumber: 31 });
+  const row = result.patternRecurrence.find((pattern) => pattern.sourcePattern === "42");
+  assert.ok(row);
+  assert.equal(row.occurrences, 2);
+  assert.equal(row.distinctSourceDraws, 2);
+  const finding = result.recentOccurrences[0].findings.find((item) => item.sourcePattern === "42")!;
+  assert.deepEqual(finding.absoluteResiduals, [1, 1]);
+  assert.equal(finding.totalAbsoluteResidual, 2);
+  assert.deepEqual(finding.temporalDigitDelta, [-1, -1]);
+});
+
+test("selected-target confusion counts include absent targets and equal bonus hits", () => {
+  const draws: AuditDraw[] = [
+    draw(1, [59, 58, 57, 56, 55, 54]),
+    draw(2, [24, 23, 5, 6, 7, 8]),
+    { ...draw(3, [1, 2, 3, 4, 5, 6]), bonus: 31 },
+    draw(4, [59, 58, 57, 56, 55, 54]),
+  ];
+  const result = analyzeDigitPredecessors(draws, { targetNumber: 31, warmupDraws: 1 });
+  assert.equal(result.targetOccurrenceCount, 1);
+  assert.equal(result.recentOccurrences[0].targetNumberIndex, 6);
+  assert.ok(result.recentOccurrences[0].findings.some((finding) => finding.sourcePattern === "42"));
+  const { model, matchedRandomBaseline } = result.walkForward.targetSpecific;
+  assert.equal(model.truePositives, 1);
+  for (const counts of [model, matchedRandomBaseline]) {
+    assert.equal(counts.truePositives + counts.falsePositives + counts.falseNegatives + counts.trueNegatives, 2);
+  }
+  assert.equal(result.walkForward.model.truePositives + result.walkForward.model.falseNegatives, 13);
+});
+
+test("audit rejects reversed/duplicate chronology and invalid targets", () => {
+  const draws = [draw(1, [24, 23, ...fillers]), draw(2, [31, 4, ...fillers])];
+  assert.throws(() => analyzeDigitPredecessors([...draws].reverse()), /chronological/);
+  assert.throws(() => analyzeDigitPredecessors([draws[0], draws[0]]), /unique/);
+  assert.throws(() => analyzeDigitPredecessors(draws, { targetNumber: 0 }), /1–59/);
+});
+
+test("bounded chain search reports truncation and preserves shorter maximal paths", () => {
+  const capped = analyzeDigitPredecessors([
+    draw(1, [11, 11, 11, 11, 11, 11]),
+    draw(2, [11, 11, 11, 11, 11, 11]),
+    draw(3, [11, 11, 11, 11, 11, 11]),
+  ], { targetNumber: 11, chainDepth: 2 });
+  assert.ok(capped.chainSummary.truncatedRoots > 0);
+  const shorter = analyzeDigitPredecessors([
+    draw(1, [59, 59, 59, 59, 59, 59]),
+    draw(2, [24, 23, 5, 6, 7, 8]),
+    draw(3, [31, 4, 5, 6, 7, 8]),
+  ], { targetNumber: 31, chainDepth: 3 });
+  assert.ok(shorter.recentChains.some((chain) => chain.nodes.map((node) => node.value).join("→") === "42→31"));
 });

@@ -124,6 +124,7 @@ const predecessorAuditSchema = z.object({
     chainDepth: z.number(),
     randomSeed: z.number(),
     ruleFreezeNote: z.string(),
+    bonusHandling: z.string(),
   }),
   analyzedDrawCount: z.number(),
   chronologicalRange: z.object({ firstDate: z.string().nullable(), lastDate: z.string().nullable() }),
@@ -201,6 +202,17 @@ const predecessorAuditSchema = z.object({
       falseNegatives: z.number(),
       precision: z.number(),
       recall: z.number(),
+    }),
+    targetSpecific: z.object({
+      targetNumber: z.number(),
+      model: z.object({
+        truePositives: z.number(), falsePositives: z.number(), falseNegatives: z.number(),
+        trueNegatives: z.number(), precision: z.number(), recall: z.number(),
+      }),
+      matchedRandomBaseline: z.object({
+        truePositives: z.number(), falsePositives: z.number(), falseNegatives: z.number(),
+        trueNegatives: z.number(), precision: z.number(), recall: z.number(),
+      }),
     }),
     regimes: z.array(z.object({
       regime: z.enum(["low", "middle", "high"]),
