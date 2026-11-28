@@ -1,6 +1,7 @@
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { formatDrawDate } from "@/lib/draw-date";
 
 interface FrequencyData {
   number: number;
@@ -74,7 +75,7 @@ export function HeatmapGrid({ data, isLoading }: HeatmapGridProps) {
                       <p>Winning-number events: {stat?.winningFrequency ?? 0}</p>
                       <p>Bonus events: {stat?.bonusFrequency ?? 0}</p>
                       <p className="text-muted-foreground">
-                        Last drawn: {stat?.lastDrawn ? new Date(stat.lastDrawn).toLocaleDateString() : 'Never'}
+                        Last drawn: {stat?.lastDrawn ? formatDrawDate(stat.lastDrawn) : 'Never'}
                       </p>
                     </div>
                   </TooltipContent>

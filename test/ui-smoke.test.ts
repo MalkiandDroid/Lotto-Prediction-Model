@@ -175,6 +175,7 @@ test("direct research routes and mobile navigation work without running actions"
     await debuggerClient.send("Page.enable");
     await debuggerClient.send("Runtime.enable");
     await debuggerClient.send("Network.enable");
+    await debuggerClient.send("Emulation.setTimezoneOverride", { timezoneId: "America/Puerto_Rico" });
     await debuggerClient.send("Emulation.setDeviceMetricsOverride", {
       width: 390,
       height: 844,
@@ -231,6 +232,19 @@ test("direct research routes and mobile navigation work without running actions"
         route.nav,
         `${route.path} should identify its active navigation item`,
       );
+    }
+
+    await navigate(`${appUrl}/draws`);
+    const expectedDrawDate = await evaluate<string | null>(`(async () => {
+      const response = await fetch('/api/draws?limit=1');
+      const draws = await response.json();
+      return draws.length ? new Intl.DateTimeFormat(undefined, { timeZone: 'UTC' })
+        .format(new Date(draws[0].drawDate + 'T00:00:00Z')) : null;
+    })()`);
+    if (expectedDrawDate) {
+      await waitFor(async () => await evaluate<string | null>(
+        "document.querySelector('tbody tr td')?.textContent?.trim() ?? null",
+      ) === expectedDrawDate || undefined, "the official calendar date to render without a timezone shift");
     }
 
     await navigate(`${appUrl}/methodology`);

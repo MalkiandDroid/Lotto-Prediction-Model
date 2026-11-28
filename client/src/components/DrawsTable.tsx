@@ -9,6 +9,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { motion } from "framer-motion";
+import { formatDrawDate } from "@/lib/draw-date";
 
 // Need to match the type from the API
 interface Draw {
@@ -57,7 +58,7 @@ export function DrawsTable({ draws, isLoading, compact = false, emptyMessage = "
               className="border-border/50 hover:bg-secondary/30 transition-colors group"
             >
               <TableCell className="font-mono text-xs text-muted-foreground group-hover:text-foreground transition-colors">
-                {new Date(draw.drawDate).toLocaleDateString()}
+                {formatDrawDate(draw.drawDate)}
               </TableCell>
               <TableCell>
                 <div className="flex flex-wrap gap-1.5">

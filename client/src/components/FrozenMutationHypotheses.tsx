@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { AlertCircle, ArrowDownToLine, Check, ChevronDown, Clock3, FlaskConical, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { useFreezeMutationHypothesis, useFrozenMutationHypotheses } from "@/hooks/use-frozen-mutation";
 import type { FrozenMutationRecord } from "@shared/frozen-mutation";
+import { formatDrawDate } from "@/lib/draw-date";
 
 type Props = { targetNumber: number };
 type OutcomeStatus = FrozenMutationRecord["outcome"]["status"];
@@ -11,10 +12,7 @@ const dateLabel = (value: string) => {
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 };
 
-const dayLabel = (value: string) => {
-  const date = new Date(`${value}T12:00:00`);
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(date);
-};
+const dayLabel = (value: string) => formatDrawDate(value, undefined, { dateStyle: "full" });
 
 const statusStyles: Record<OutcomeStatus, string> = {
   pending: "border-amber-400/25 bg-amber-400/10 text-amber-200",
